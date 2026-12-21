@@ -1,0 +1,103 @@
+name: Windows x64
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Check calendar layout and settings
+        run: dotnet run --project tests/AgendaChecks/AgendaChecks.csproj --configuration Release
+
+      - name: Check Outlook calendar provider
+        run: dotnet run --project tests/OutlookProviderChecks/OutlookProviderChecks.csproj --configuration Release
+
+      - name: Check Outlook worker timeout and recovery
+        run: dotnet run --project tests/OutlookWorkerChecks/OutlookWorkerChecks.csproj --configuration Release
+
+      - name: Check calendar WPF interface
+        env:
+          AGENDA_UI_SCREENSHOTS: ${{ runner.temp }}/agenda-ui-screenshots
+        run: dotnet run --project tests/WindowsUiChecks/WindowsUiChecks.csproj --configuration Release
+
+      - name: Publish self-contained Windows x64 EXE
+        run: >-
+          dotnet publish source/OutlookAgenda.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=None -o publish
+
+      - name: Check and capture the published settings dialog
+        env:
+          AGENDA_UI_SCREENSHOTS: ${{ runner.temp }}/agenda-ui-screenshots
+        run: >-
+          dotnet run --project tests/WindowsUiChecks/WindowsUiChecks.csproj --configuration Release --no-build --
+          --capture-published-settings publish/OfficeAgenda.exe "$env:AGENDA_UI_SCREENSHOTS"
+
+      - name: Check packaged worker starts and answers on Windows
+        run: |
+          $launch = [Diagnostics.ProcessStartInfo]::new((Resolve-Path publish/OfficeAgenda.exe).Path)
+          $launch.ArgumentList.Add('--outlook-worker')
+          $launch.UseShellExecute = $false
+          $launch.CreateNoWindow = $true
+          $launch.RedirectStandardInput = $true
+          $launch.RedirectStandardOutput = $true
+          $launch.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+          $launch.StandardOutputEncoding = $launch.StandardInputEncoding
+          $worker = [Diagnostics.Process]::Start($launch)
+          try {
+            $worker.StandardInput.Write('{"Start":"2026-12-08T00:00:00Z","End":"2026-12-08T00:00:00Z"}')
+            $worker.StandardInput.Close()
+            $output = $worker.StandardOutput.ReadToEndAsync()
+            if (!$worker.WaitForExit(20000)) {
+              $worker.Kill()
+              throw 'Packaged worker did not answer within 20 seconds.'
+            }
+            $response = $output.GetAwaiter().GetResult() | ConvertFrom-Json
+            if ($worker.ExitCode -ne 0 -or !$response.Error -or $response.Calendar) {
+              throw 'Packaged worker did not reject the empty range.'
+            }
+          } finally {
+            $worker.Dispose()
+          }
+
+      - name: Upload Windows x64 build
+        if: ${{ !github.event.repository.private }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OfficeAgenda-win-x64
+          path: |
+            publish/OfficeAgenda.exe
+            README.txt
+            third-party/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 2 || 7 }}
+
+      - name: Upload Windows UI screenshots
+        if: ${{ always() && !cancelled() && !github.event.repository.private }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OfficeAgenda-Windows-Screenshots
+          path: ${{ runner.temp }}/agenda-ui-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 3

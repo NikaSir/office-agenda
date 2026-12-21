@@ -1,0 +1,399 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OutlookAgenda;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
+
+internal static partial class Program
+{
+    private static void CaptureScreenshots(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        CaptureCalendar(Path.Combine(directory, "Agenda-Calendar.png"));
+    }
+
+    private static void CaptureCalendar(string path)
+    {
+        var date = new DateTime(2026, 12, 10);
+        var time = date.AddHours(11).AddMinutes(20);
+        CalendarAppointment[] appointments =
+        [
+            new("all-day", "demo", "Срок согласования спецификации", "", date, date.AddDays(1), true, false),
+            new("past", "demo", "Планёрка конструкторов", "Кабинет 305", date.AddHours(9),
+                date.AddHours(10), false, false),
+            new("current", "demo", "Согласование комплекта документов", "https://video.example.test/review",
+                date.AddHours(11), date.AddHours(12), false, false) { CategoryColor = 0x287FC7 },
+            new("upcoming", "demo", "Проверка чертежей", "Кабинет 305", date.AddHours(12).AddMinutes(15),
+                date.AddHours(13), false, false) { CategoryColor = 0x75889E },
+            new("overlap", "demo", "Расчёт узла", "", date.AddHours(12).AddMinutes(30),
+                date.AddHours(13), false, false),
+            new("afternoon", "demo", "Подготовка к выпуску", "", date.AddHours(14).AddMinutes(30),
+                date.AddHours(15).AddMinutes(30), false, false)
+        ];
+        var timelineType = AgendaType("AgendaTimelineView");
+        var actions = Activator.CreateInstance(AgendaType("MeetingCardActions"),
+            (Func<CalendarAppointment, Task>)(_ => Task.CompletedTask),
+            (Func<CalendarAppointment, Task>)(_ => Task.CompletedTask),
+            (Action<Uri>)(_ => { }), (Action<bool>)(_ => { }))!;
+        var workHours = AgendaType("AgendaWorkHours").GetProperty("Default")!.GetValue(null);
+        var lunch = AgendaType("AgendaLunchBreak").GetProperty("Default")!.GetValue(null);
+        var appearance = Enum.Parse(AgendaType("AgendaAppearance"), "NikaS");
+        var timeline = Activator.CreateInstance(timelineType, date, date, actions, workHours, lunch, appearance,
+            false)!;
+        timelineType.GetMethod("Populate")!.Invoke(timeline, [appointments, ""]);
+        timelineType.GetMethod("SetStatisticsAvailability")!.Invoke(timeline, [true, true]);
+        timelineType.GetMethod("UpdateTime")!.Invoke(timeline, [time]);
+        var day = (FrameworkElement)timelineType.GetProperty("Element")!.GetValue(timeline)!;
+
+        var panel = CreateAgendaFixturePanel(day);
+        var host = new Window
+        {
+            Title = "Расписание Outlook",
+            Width = 320,
+            Height = 704,
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
+            FontFamily = new FontFamily("Segoe UI"),
+            Content = panel,
+            UseLayoutRounding = true,
+            ShowInTaskbar = false,
+            ShowActivated = false
+        };
+        try
+        {
+            host.Show();
+            timelineType.GetMethod("RestoreScroll")!.Invoke(timeline, [0.0]);
+            SettleLayout(host);
+            Check(FindCard(day, appointments[2].Subject).IsVisible, "Calendar screenshot has a rendered meeting");
+            SaveWpfScreenshot(panel, path);
+        }
+        finally
+        {
+            host.Close();
+        }
+    }
+
+    private static Border CreateAgendaFixturePanel(FrameworkElement content)
+    {
+        var palette = AgendaType("AgendaNikaSColors");
+        const BindingFlags paletteField = BindingFlags.Static | BindingFlags.NonPublic;
+        return new Border
+        {
+            Child = content,
+            Padding = new Thickness(17, 12, 17, 14),
+            CornerRadius = new CornerRadius(12),
+            BorderThickness = new Thickness(1),
+            BorderBrush = (Brush)palette.GetField("Border", paletteField)!.GetValue(null)!,
+            Background = new SolidColorBrush((Color)palette.GetField("CanvasColor", paletteField)!.GetValue(null)!)
+        };
+    }
+
+    private static void SaveWpfScreenshot(FrameworkElement element, string path)
+    {
+        var dpi = VisualTreeHelper.GetDpi(element);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(element.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY,
+            PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using (var stream = File.Create(path))
+            encoder.Save(stream);
+
+        using var png = new Drawing.Bitmap(path);
+        Check(HasPaintedContent(png), $"{Path.GetFileName(path)} contains painted content");
+    }
+
+    private static void CheckSettingsLayout()
+    {
+        Forms.Application.SetUnhandledExceptionMode(Forms.UnhandledExceptionMode.ThrowException);
+        Forms.Application.EnableVisualStyles();
+        var preferencesType = AgendaType("AgendaPreferences");
+        var preferences = Activator.CreateInstance(preferencesType)!;
+        var workHours = Enum.Parse(AgendaType("AgendaViewMode"), "WorkHours");
+        preferencesType.GetProperty("ViewMode")!.SetValue(preferences, workHours);
+        const string testMonitor = @"\\.\DISPLAY42";
+        var monitorType = AgendaType("AgendaMonitor");
+        var monitors = Array.CreateInstance(monitorType, 1);
+        monitors.SetValue(Activator.CreateInstance(monitorType, testMonitor, "Проверочный монитор"), 0);
+        using var settings = (Forms.Form)Activator.CreateInstance(AgendaType("AgendaSettingsDialog"),
+            preferences, monitors)!;
+        var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
+        var panelTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Панель");
+        tabs.SelectedTab = panelTab;
+        settings.Show();
+        settings.PerformLayout();
+        CheckSettingsColorModes(settings, panelTab);
+
+        var version = DescendantControls(settings).OfType<Forms.Label>().Single(label =>
+            label.Text.StartsWith("Версия ", StringComparison.Ordinal));
+        var save = (Forms.Control)settings.AcceptButton!;
+        var versionBounds = version.Parent!.RectangleToScreen(version.Bounds);
+        var saveBounds = save.Parent!.RectangleToScreen(save.Bounds);
+        Check(version.Visible && version.Text == SettingsVersionText() && version.PreferredSize.Width <= version.Width &&
+            versionBounds.Bottom <= saveBounds.Top && versionBounds.Left < saveBounds.Left,
+            $"The Panel tab shows the full assembly version above its footer at {settings.DeviceDpi} DPI");
+
+        using var tabFont = new Drawing.Font(tabs.Font, Drawing.FontStyle.Bold);
+        for (int i = 0; i < tabs.TabCount; i++)
+        {
+            string title = tabs.TabPages[i].Text;
+            int width = Forms.TextRenderer.MeasureText(title, tabFont).Width;
+            Check(tabs.GetTabRect(i).Width >= width + tabs.LogicalToDeviceUnits(12),
+                $"Settings tab '{title}' fits its full label with space on both sides");
+        }
+        var normalBounds = settings.Bounds;
+        settings.Width = settings.MinimumSize.Width;
+        settings.PerformLayout();
+        Forms.Application.DoEvents();
+        var tabBounds = Enumerable.Range(0, tabs.TabCount).Select(tabs.GetTabRect).ToArray();
+        Check(tabBounds.All(bounds => tabs.ClientRectangle.Contains(bounds) &&
+            Math.Abs(bounds.Y - tabBounds[0].Y) <= settings.LogicalToDeviceUnits(4)),
+            "All four settings tabs remain accessible in one row at the minimum window width");
+        settings.Bounds = normalBounds;
+        settings.PerformLayout();
+        var calendarTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Календарь");
+        tabs.SelectedTab = calendarTab;
+        Check(!version.Visible, "The Calendar tab keeps the settings version hidden");
+        CheckSettingsTimeRangeAlignment(calendarTab);
+        CheckSettingsScaleAndResize(settings, calendarTab);
+        CheckTimeDraftSurvivesThemeChange(settings, tabs, panelTab, calendarTab);
+        tabs.SelectedTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "ВКС");
+        Check(!version.Visible, "The Conference tab keeps the settings version hidden");
+        CheckConferenceSettings(tabs.SelectedTab);
+        CheckSavedConferenceSettings(preferencesType, monitors);
+        var alertsTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Оповещения");
+        tabs.SelectedTab = alertsTab;
+        Check(!version.Visible, "The Alerts tab keeps the settings version hidden");
+        CheckReminderSettings(settings, alertsTab, testMonitor);
+        tabs.SelectedTab = panelTab;
+        Check(version.Visible, "Returning to the Panel tab restores the version label");
+    }
+
+    private static void CheckSettingsColorModes(Forms.Form settings, Forms.TabPage panelTab)
+    {
+        var mode = ColorModeSelector(panelTab);
+        Check(mode.Visible && mode.Items.Cast<object>().Select(item => item.ToString()).SequenceEqual(
+            ["Системная", "Светлая", "Тёмная"]) && mode.SelectedIndex == 0 && SelectedMode() == "System",
+            "The Panel tab defaults to System and exposes the three color modes");
+
+        mode.SelectedIndex = 1;
+        settings.PerformLayout();
+        Check(SelectedMode() == "Light" && (Forms.SystemInformation.HighContrast ||
+            settings.BackColor.ToArgb() == Drawing.Color.White.ToArgb()), "Selecting Light applies and retains Light mode");
+
+        mode.SelectedIndex = 2;
+        settings.PerformLayout();
+        Check(SelectedMode() == "Dark" && (Forms.SystemInformation.HighContrast ||
+            settings.BackColor.ToArgb() == Drawing.Color.FromArgb(32, 38, 46).ToArgb()),
+            "Selecting Dark applies and retains Dark mode");
+
+        mode.SelectedIndex = 0;
+        Check(SelectedMode() == "System", "The System color mode can be restored after choosing an explicit theme");
+        mode.SelectedIndex = 1;
+        settings.PerformLayout();
+
+        string? SelectedMode()
+        {
+            var preferences = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+            return preferences.GetType().GetProperty("ColorMode")!.GetValue(preferences)?.ToString();
+        }
+    }
+
+    private static void CheckTimeDraftSurvivesThemeChange(Forms.Form settings, Forms.TabControl tabs,
+        Forms.TabPage panelTab, Forms.TabPage calendarTab)
+    {
+        if (Forms.SystemInformation.HighContrast)
+            return; // Windows keeps its native time fields in High Contrast.
+
+        const string fieldName = "Начало обеда";
+        const string invalidDraft = "25:90";
+        const string correction = "12:45";
+        var expectedTime = new TimeOnly(12, 45);
+        var mode = ColorModeSelector(panelTab);
+
+        SelectTheme("Тёмная");
+        var darkEditor = VisibleEditor() ?? throw new InvalidOperationException("The dark lunch start editor is missing.");
+        var timeInput = darkEditor.Parent!.Parent!;
+        var validate = timeInput.GetType().GetMethod("HasValidEntry")!;
+        darkEditor.Select();
+        darkEditor.Text = invalidDraft;
+        Check(!HasValidEntry(), "Save validation detects an invalid time in Dark mode");
+
+        SelectTheme("Светлая");
+        var lightEditor = VisibleEditor();
+        Check(lightEditor is { Enabled: true, Text: invalidDraft } && !HasValidEntry(),
+            "Switching to Light keeps the invalid time visible and rejected by Save validation");
+
+        lightEditor!.Select();
+        lightEditor.Text = correction;
+        Check(HasValidEntry() && LunchStart() == expectedTime,
+            "Correcting the time in Light makes the setting valid and updates the value used by Save");
+        SelectTheme("Тёмная");
+        Check(VisibleEditor()?.Text == correction && HasValidEntry() && LunchStart() == expectedTime,
+            "The corrected time remains valid after switching back to Dark");
+        SelectTheme("Светлая");
+        var nativeEditor = DescendantControls(calendarTab).OfType<Forms.DateTimePicker>().Single(editor =>
+            editor.Visible && editor.AccessibleName == fieldName);
+        Check(TimeOnly.FromDateTime(nativeEditor.Value) == expectedTime && LunchStart() == expectedTime,
+            "Light restores the native time field with the corrected setting");
+
+        bool HasValidEntry() => (bool)validate.Invoke(timeInput, null)!;
+
+        Forms.MaskedTextBox? VisibleEditor() => DescendantControls(calendarTab).OfType<Forms.MaskedTextBox>()
+            .SingleOrDefault(editor => editor.Visible && editor.AccessibleName == fieldName);
+
+        void SelectTheme(string label)
+        {
+            tabs.SelectedTab = panelTab;
+            mode.SelectedItem = mode.Items.Cast<object>().Single(item => item.ToString() == label);
+            tabs.SelectedTab = calendarTab;
+            settings.PerformLayout();
+            Forms.Application.DoEvents();
+        }
+
+        TimeOnly LunchStart()
+        {
+            var preferences = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+            var lunch = preferences.GetType().GetProperty("LunchBreak")!.GetValue(preferences)!;
+            return (TimeOnly)lunch.GetType().GetProperty("Start")!.GetValue(lunch)!;
+        }
+    }
+
+    private static Forms.ComboBox ColorModeSelector(Forms.TabPage panelTab) =>
+        DescendantControls(panelTab).OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Цветовой режим");
+
+    private static void CheckConferenceSettings(Forms.TabPage page)
+    {
+        var controls = DescendantControls(page).ToArray();
+        var list = controls.OfType<Forms.ListBox>().Single(control => control.AccessibleName == "Домены ВКС");
+        var input = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Домен или ссылка ВКС");
+        var add = controls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
+        var remove = controls.OfType<Forms.Button>().Single(button => button.Text == "Удалить выбранный");
+        Check(list.Visible && list.Height >= list.ItemHeight * 4 && list.Items.Count == 6 &&
+            list.Items.Contains("meet.google.com") && list.Items.Contains("meet.jit.si"),
+            "The conference tab shows six generic default domains " +
+            $"(visible={list.Visible}, height={list.Height}, item height={list.ItemHeight}, count={list.Items.Count})");
+        Check(!add.Enabled && !remove.Enabled, "Conference actions are unavailable until there is text or a selection");
+
+        input.Text = "https://Video.Example.org:443/rooms/123";
+        add.PerformClick();
+        Check(list.Items.Count == 7 && Equals(list.SelectedItem, "video.example.org"),
+            "Adding a meeting URL selects only its normalized domain");
+        remove.PerformClick();
+        Check(list.Items.Count == 6 && !list.Items.Contains("video.example.org"),
+            "Removing a domain drops only the selected entry");
+    }
+
+    private static void CheckSavedConferenceSettings(Type preferencesType, Array monitors)
+    {
+        const string workplaceDomain = "trueconf.meetings.example";
+        var conferenceDomains = preferencesType.GetProperty("ConferenceDomains")!;
+        string[][] configuredLists = [["video.example.org", "tc.meetings.example"], []];
+        foreach (var configuredDomains in configuredLists)
+        {
+            var savedPreferences = Activator.CreateInstance(preferencesType)!;
+            conferenceDomains.SetValue(savedPreferences, configuredDomains);
+            using var settings = (Forms.Form)Activator.CreateInstance(AgendaType("AgendaSettingsDialog"),
+                savedPreferences, monitors)!;
+            var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
+            var conferenceTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "ВКС");
+            tabs.SelectedTab = conferenceTab;
+            settings.Show();
+            settings.PerformLayout();
+
+            var controls = DescendantControls(conferenceTab).ToArray();
+            var input = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Домен или ссылка ВКС");
+            var add = controls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
+            var list = controls.OfType<Forms.ListBox>().Single();
+            var dialogPreferences = settings.GetType().GetProperty("Preferences")!;
+            string[] ReadDomains(object preferences) => (string[])conferenceDomains.GetValue(preferences)!;
+            string[] DraftDomains() => ReadDomains(dialogPreferences.GetValue(settings)!);
+
+            Check(DraftDomains().SequenceEqual(configuredDomains),
+                $"A saved list with {configuredDomains.Length} domains preserves the configured domains");
+            input.Text = workplaceDomain;
+            add.PerformClick();
+            Check(Equals(list.SelectedItem, workplaceDomain) &&
+                DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)),
+                "Using the custom domain selects the new draft entry and keeps all previously saved domains");
+
+            if (configuredDomains.Length == 0)
+            {
+                settings.CancelButton!.PerformClick();
+                Check(settings.DialogResult == Forms.DialogResult.Cancel && ReadDomains(savedPreferences).Length == 0,
+                    "Cancelling after the custom domain keeps an explicitly empty saved list");
+            }
+            else
+            {
+                settings.AcceptButton!.PerformClick();
+                Check(settings.DialogResult == Forms.DialogResult.OK &&
+                    DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)),
+                    "Saving an accepted custom domain adds it to the custom list");
+            }
+        }
+    }
+
+    private static void CheckSettingsTimeRangeAlignment(Forms.TabPage calendarTab)
+    {
+        var timeFields = DescendantControls(calendarTab).OfType<Forms.DateTimePicker>().ToArray();
+        var workStart = FieldBounds("Начало рабочего дня");
+        var workEnd = FieldBounds("Конец рабочего дня");
+        var lunchStart = FieldBounds("Начало обеда");
+        var lunchEnd = FieldBounds("Конец обеда");
+
+        Check(Math.Abs(workStart.Left - lunchStart.Left) <= 1 && Math.Abs(workEnd.Right - lunchEnd.Right) <= 1,
+            "Working hours and lunch align at both outer edges " +
+            $"(work {workStart.Left}–{workEnd.Right}, lunch {lunchStart.Left}–{lunchEnd.Right})");
+
+        Drawing.Rectangle FieldBounds(string name)
+        {
+            var field = timeFields.Single(field => field.Visible && field.AccessibleName == name);
+            return field.Parent!.RectangleToScreen(field.Bounds);
+        }
+    }
+
+    private static IEnumerable<Forms.Control> DescendantControls(Forms.Control parent)
+    {
+        foreach (Forms.Control child in parent.Controls)
+        {
+            yield return child;
+            foreach (var nested in DescendantControls(child))
+                yield return nested;
+        }
+    }
+
+    private static bool HasPaintedContent(Drawing.Bitmap bitmap, bool darkMode = false)
+    {
+        int light = 0;
+        int dark = 0;
+        for (var y = 16; y < bitmap.Height - 16; y += 3)
+        for (var x = 16; x < bitmap.Width - 16; x += 3)
+        {
+            var pixel = bitmap.GetPixel(x, y);
+            if (pixel.A == 0)
+                continue;
+            if (pixel.R > 200 && pixel.G > 200 && pixel.B > 200)
+                light++;
+            if (pixel.R < 140 && pixel.G < 140 && pixel.B < 140)
+                dark++;
+        }
+        return light > (darkMode ? 18 : 50) && dark > 16;
+    }
+
+    private static Type AgendaType(string name) => typeof(CalendarAppointment).Assembly.GetType($"OutlookAgenda.{name}",
+        throwOnError: true)!;
+
+    private static string SettingsVersionText()
+    {
+        var release = typeof(CalendarAppointment).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+            .InformationalVersion.Split('+', 2)[0];
+        return $"Версия {release}";
+    }
+}

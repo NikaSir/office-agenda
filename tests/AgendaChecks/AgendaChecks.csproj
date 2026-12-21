@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../source/AgendaLayout.cs" />
+    <Compile Include="../../source/AgendaDayStatistics.cs" />
+    <Compile Include="../../source/AgendaTimelineLayout.cs" />
+    <Compile Include="../../source/AgendaPreferences.cs" />
+    <Compile Include="../../source/AgendaCalendarScale.cs" />
+    <Compile Include="../../source/CalendarModels.cs" />
+    <Compile Include="../../source/CalendarSnapshot.cs" />
+    <Compile Include="../../source/ConferenceDomains.cs" />
+    <Compile Include="../../source/MeetingBodyLink.cs" />
+    <Compile Include="../../source/TrayMeetingStatus.cs" />
+    <Compile Include="../../source/MeetingReminderSchedule.cs" />
+    <Compile Include="../../source/AgendaReminderPreferences.cs" />
+    <Compile Include="../../source/AgendaReminderPlayback.cs" />
+  </ItemGroup>
+</Project>
