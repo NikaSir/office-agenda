@@ -51,7 +51,7 @@ function Measure-Pack([string]$kind, [string]$dir) {
         $source = $source.Replace('Переносимая сборка для Windows x64 со встроенной средой .NET 10.0.15 LTS', 'Компактная испытательная сборка Windows x64. В комплексе Office Tools поместите EXE в Apps/Office Agenda; прямой запуск использует соседнюю Runtime/dotnet/10.0.16-x64. Можно также запускать из Launcher с локальным Runtime либо с системной .NET Desktop Runtime 10 x64 (10.0.15+). SDK не требуется. Среда не устанавливается автоматически.')
         Set-Content $readme $source -Encoding utf8
     }
-    $zip = if ($kind -eq "compact") {"comparison/OfficeAgenda_0.1.0-beta001_win-x64_compact.zip"} else {"comparison/OfficeAgenda_0.1.0_win-x64_$kind.zip"}
+    $zip = if ($kind -eq "compact") {"comparison/OfficeAgenda_0.1.0-beta002_win-x64_compact.zip"} else {"comparison/OfficeAgenda_0.1.0_win-x64_$kind.zip"}
     Compress-Archive -Path "$stage/*" -DestinationPath $zip -CompressionLevel Optimal -Force
     $first = Measure-Preview $exe
     $warm = @(1..10 | ForEach-Object { Measure-Preview $exe })
