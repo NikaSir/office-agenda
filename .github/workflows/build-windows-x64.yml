@@ -86,6 +86,66 @@ jobs:
             if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw "Missing or empty license file: $file" }
           }
 
+
+      - name: Publish framework-dependent Windows x64 EXE
+        run: >-
+          dotnet publish source/OutlookAgenda.csproj -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None
+          -p:RollForward=LatestPatch -o publish-compact
+
+      - name: Check and capture compact settings dialog
+        run: >-
+          dotnet run --project tests/WindowsUiChecks/WindowsUiChecks.csproj --configuration Release --no-build --
+          --capture-published-settings publish-compact/OfficeAgenda.exe "$env:RUNNER_TEMP/agenda-compact-screenshots"
+
+      - name: Check compact packaged worker starts and answers on Windows
+        run: |
+          $launch = [Diagnostics.ProcessStartInfo]::new((Resolve-Path publish-compact/OfficeAgenda.exe).Path)
+          $launch.ArgumentList.Add('--outlook-worker')
+          $launch.UseShellExecute = $false
+          $launch.CreateNoWindow = $true
+          $launch.RedirectStandardInput = $true
+          $launch.RedirectStandardOutput = $true
+          $launch.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+          $launch.StandardOutputEncoding = $launch.StandardInputEncoding
+          $worker = [Diagnostics.Process]::Start($launch)
+          try {
+            $worker.StandardInput.Write('{"Start":"2026-12-08T00:00:00Z","End":"2026-12-08T00:00:00Z"}')
+            $worker.StandardInput.Close()
+            $output = $worker.StandardOutput.ReadToEndAsync()
+            if (!$worker.WaitForExit(20000)) {
+              $worker.Kill()
+              throw 'Packaged worker did not answer within 20 seconds.'
+            }
+            $response = $output.GetAwaiter().GetResult() | ConvertFrom-Json
+            if ($worker.ExitCode -ne 0 -or !$response.Error -or $response.Calendar) {
+              throw 'Packaged worker did not reject the empty range.'
+            }
+          } finally {
+            $worker.Dispose()
+          }
+
+      - name: Compare standalone and compact distributions
+        run: ./scripts/Compare-Distributions.ps1
+
+      - name: Upload compact trial ZIP
+        if: ${{ !github.event.repository.private }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: comparison/OfficeAgenda_0.1.0_win-x64_compact.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload comparative measurements
+        if: ${{ !github.event.repository.private }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OfficeAgenda-comparison
+          path: comparison/measurements.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload Windows x64 build
         if: ${{ !github.event.repository.private }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
