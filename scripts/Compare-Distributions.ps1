@@ -48,10 +48,10 @@ function Measure-Pack([string]$kind, [string]$dir) {
     if ($kind -eq 'compact') {
         $readme = Join-Path $stage 'README.txt'
         $source = Get-Content $readme -Raw -Encoding utf8
-        $source = $source.Replace('Переносимая сборка для Windows x64 со встроенной средой .NET 10.0.15 LTS', 'Компактная экспериментальная сборка для Windows x64. Требуется установленная среда Microsoft .NET Desktop Runtime 10.0 x64 (версия 10.0.15 или совместимое более новое исправление 10.0). SDK не требуется. Среда не устанавливается автоматически. При отсутствии среды используйте автономный выпуск или установите Desktop Runtime с https://dotnet.microsoft.com/download/dotnet/10.0.')
+        $source = $source.Replace('Переносимая сборка для Windows x64 со встроенной средой .NET 10.0.15 LTS', 'Компактная испытательная сборка Windows x64. В комплексе Office Tools поместите EXE в Apps/Office Agenda; прямой запуск использует соседнюю Runtime/dotnet/10.0.16-x64. Можно также запускать из Launcher с локальным Runtime либо с системной .NET Desktop Runtime 10 x64 (10.0.15+). SDK не требуется. Среда не устанавливается автоматически.')
         Set-Content $readme $source -Encoding utf8
     }
-    $zip = "comparison/OfficeAgenda_0.1.0_win-x64_$kind.zip"
+    $zip = if ($kind -eq "compact") {"comparison/OfficeAgenda_0.1.0-beta001_win-x64_compact.zip"} else {"comparison/OfficeAgenda_0.1.0_win-x64_$kind.zip"}
     Compress-Archive -Path "$stage/*" -DestinationPath $zip -CompressionLevel Optimal -Force
     $first = Measure-Preview $exe
     $warm = @(1..10 | ForEach-Object { Measure-Preview $exe })
@@ -91,6 +91,28 @@ $oldRoot = $env:DOTNET_ROOT; $oldRootX64 = $env:DOTNET_ROOT_X64; $oldGui = $env:
 try {
     $env:DOTNET_ROOT = $isolated; $env:DOTNET_ROOT_X64 = $isolated; $env:DOTNET_DISABLE_GUI_ERRORS = '1'
     $runtimeOnly = Measure-Preview 'publish-compact/OfficeAgenda.exe'
+    # Direct launch with the real Office Tools layout and no inherited DOTNET_ROOT.
+    $relativeRoot = Join-Path $env:RUNNER_TEMP ('Office Tools relative-'+[Guid]::NewGuid().ToString('N'))
+    $appDir = Join-Path $relativeRoot 'Apps/Office Agenda'
+    $localRuntime = Join-Path $relativeRoot 'Runtime/dotnet/10.0.16-x64'
+    New-Item -ItemType Directory -Force $appDir,(Split-Path $localRuntime) | Out-Null
+    Copy-Item $isolated $localRuntime -Recurse
+    Copy-Item 'publish-compact/OfficeAgenda.exe' $appDir
+    $trace = Join-Path $relativeRoot 'host-trace.txt'
+    $roots = @(Get-ChildItem Env: | Where-Object Name -Like 'DOTNET_ROOT*')
+    try {
+        $roots | ForEach-Object { Remove-Item -LiteralPath ('Env:'+ $_.Name) }
+        $env:DOTNET_HOST_TRACE='1'; $env:DOTNET_HOST_TRACEFILE=$trace
+        $relativePreview=Measure-Preview (Join-Path $appDir 'OfficeAgenda.exe')
+        $traceText=Get-Content -LiteralPath $trace -Raw
+        if($traceText -notmatch [regex]::Escape($localRuntime) -or $traceText -notmatch 'hostfxr.dll'){throw 'Relative local runtime not proven by host trace.'}
+        $relativePreview['local_runtime']=$localRuntime
+    } finally {
+        Remove-Item Env:DOTNET_HOST_TRACE,Env:DOTNET_HOST_TRACEFILE -ErrorAction SilentlyContinue
+        foreach($item in $roots){Set-Item -LiteralPath ('Env:'+ $item.Name) -Value $item.Value}
+        Remove-Item -LiteralPath $relativeRoot -Recurse -Force
+    }
+
     Move-Item "$isolated/shared/Microsoft.WindowsDesktop.App" "$isolated/desktop-disabled"
     $standaloneWithoutDesktop = Measure-Preview 'publish/OfficeAgenda.exe'
     $info = [Diagnostics.ProcessStartInfo]::new((Resolve-Path 'publish-compact/OfficeAgenda.exe').Path)
@@ -106,6 +128,6 @@ try {
     } finally { if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }; $proc.Dispose() }
 } finally { $env:DOTNET_ROOT = $oldRoot; $env:DOTNET_ROOT_X64 = $oldRootX64; $env:DOTNET_DISABLE_GUI_ERRORS = $oldGui }
 $reduction = [math]::Round((1 - $compact.zip_bytes/$standalone.zip_bytes)*100, 2)
-$result = [ordered]@{ commit = $env:GITHUB_SHA; version = '0.1.0'; method = 'Same runner and source; settings preview only, first observed (not OS cold), ten subsequent launches, memory 500ms after readiness; nearest-rank percentiles. ZIPs both Optimal compression.'; standalone = $standalone; compact = $compact; zip_reduction_percent = $reduction; size_goal_met = ($compact.zip_bytes -le 5000000 -or $reduction -ge 90); runtime_config = $config; runtime_list = $installed; selected_shared_runtimes = $runtimeSizes; compact_runtime_only_preview = $runtimeOnly; standalone_no_desktop_preview = $standaloneWithoutDesktop; missing_desktop = $missingDesktop; manual_acceptance = 'Pending: actual Outlook calendar, recurrence, conference links, tray, reminders, sessions, DPI/multi-monitor, rollback and normal startup/memory on Windows.' }
+$result = [ordered]@{ commit = $env:GITHUB_SHA; version = '0.1.0'; method = 'Same runner and source; settings preview only, first observed (not OS cold), ten subsequent launches, memory 500ms after readiness; nearest-rank percentiles. ZIPs both Optimal compression.'; standalone = $standalone; compact = $compact; zip_reduction_percent = $reduction; size_goal_met = ($compact.zip_bytes -le 5000000 -or $reduction -ge 90); runtime_config = $config; runtime_list = $installed; selected_shared_runtimes = $runtimeSizes; compact_runtime_only_preview = $runtimeOnly; direct_relative_runtime_preview = $relativePreview; standalone_no_desktop_preview = $standaloneWithoutDesktop; missing_desktop = $missingDesktop; manual_acceptance = 'Pending: actual Outlook calendar, recurrence, conference links, tray, reminders, sessions, DPI/multi-monitor, rollback and normal startup/memory on Windows.' }
 $result | ConvertTo-Json -Depth 20 | Set-Content comparison/measurements.json -Encoding utf8
 Get-Content comparison/measurements.json

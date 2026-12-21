@@ -18,6 +18,12 @@
     <Company>Office Tools</Company>
     <Version>0.1.0</Version>
   </PropertyGroup>
+  <!-- Compact Office Tools distribution can start directly from Apps/Office Agenda.
+       The launcher still supplies a process-local runtime root; standalone is unchanged. -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'false' and '$(PublishSingleFile)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>../../Runtime/dotnet/10.0.16-x64</AppHostRelativeDotNet>
+  </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Drawing" />
     <Using Remove="System.Windows.Forms" />
