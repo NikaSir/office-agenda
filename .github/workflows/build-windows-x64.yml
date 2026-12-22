@@ -103,6 +103,34 @@ jobs:
             $process.Dispose(); $ready.Dispose(); $stop.Dispose()
           }
 
+      - name: Publish compact Windows x64 EXE
+        run: >-
+          dotnet publish source/OutlookAgenda.csproj -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true -p:DebugType=None -o publish-compact
+
+      - name: Check packaged Launcher lifecycle (compact normal instance)
+        shell: pwsh
+        run: |
+          $token = [Guid]::NewGuid().ToString('N')
+          $prefix = 'Local\OfficeTools.Lifecycle.v1.' + $token
+          $ready = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$prefix + '.Ready')
+          $stop = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$prefix + '.Stop')
+          $launch = [Diagnostics.ProcessStartInfo]::new((Resolve-Path publish-compact/OfficeAgenda.exe).Path)
+          $launch.UseShellExecute = $false
+          $launch.EnvironmentVariables['OFFICE_TOOLS_LIFECYCLE_TOKEN'] = $token
+          $process = [Diagnostics.Process]::Start($launch)
+          try {
+            if (!$ready.WaitOne(25000)) { throw 'Launcher lifecycle endpoint did not become ready' }
+            if ($process.HasExited) { throw 'Application exited before command' }
+            $stop.Set() | Out-Null
+            if (!$process.WaitForExit(15000)) { throw 'Application did not exit after Launcher command' }
+            if ($process.ExitCode -ne 0) { throw 'Application returned nonzero exit code' }
+          } finally {
+            # Cleanup only the isolated CI test process on failure.
+            if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+            $process.Dispose(); $ready.Dispose(); $stop.Dispose()
+          }
+
       - name: Check distribution license files
         run: |
           foreach ($file in 'LICENSE', 'third-party/dotnet-LICENSE.txt', 'third-party/dotnet-THIRD-PARTY-NOTICES.txt', 'third-party/windowsdesktop-LICENSE.txt') {
@@ -122,6 +150,18 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ github.event_name == 'pull_request' && 2 || 7 }}
+
+      - name: Upload compact Windows x64 build
+        if: ${{ !github.event.repository.private }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OfficeAgenda-compact-win-x64
+          path: |
+            publish-compact/OfficeAgenda.exe
+            README.txt
+            LICENSE
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Upload Windows UI screenshots
         if: ${{ always() && !cancelled() && !github.event.repository.private }}
