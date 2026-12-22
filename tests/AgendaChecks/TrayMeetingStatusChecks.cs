@@ -9,6 +9,13 @@ internal static class TrayMeetingStatusChecks
         var laterMeeting = Appointment("later", now.AddMinutes(30), now.AddMinutes(50));
         var day = Day([meeting, laterMeeting]);
         var noticeTime = meeting.StartUtc.AddMinutes(-15);
+        var maximumAge = TimeSpan.FromSeconds(60);
+        check("Slow refresh preserves last complete fresh data and tray colour",
+            TrayMeetingAvailability.Evaluate(TrayMeetingAvailability.FreshDay(day, now.AddSeconds(12), maximumAge, true, false), now.AddSeconds(12)).Status == TrayMeetingStatus.Free);
+        check("Actual failure, partial or expired data still clears tray colour",
+            TrayMeetingAvailability.FreshDay(day, now, maximumAge, false, true) is null &&
+            TrayMeetingAvailability.FreshDay(day with { IsPartial = true }, now, maximumAge, true, false) is null &&
+            TrayMeetingAvailability.FreshDay(day, now.AddSeconds(61), maximumAge, true, false) is null);
 
         check("The tray stays neutral without a reliable calendar day",
             TrayMeetingAvailability.Evaluate(null, now) == (TrayMeetingStatus.Unknown, DateTime.MaxValue) &&

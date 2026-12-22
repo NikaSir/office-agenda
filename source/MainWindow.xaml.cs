@@ -246,9 +246,7 @@ public partial class MainWindow : Window
 
         CalendarDay? FreshDay(DateTime date)
         {
-            var day = snapshot?.DayOn(date);
-            return day is { IsPartial: false, LastCompleteReadAt: { } readAt } &&
-                readAt <= nowUtc && nowUtc - readAt <= CalendarDataMaximumAge ? day : null;
+            return TrayMeetingAvailability.FreshDay(_snapshot?.DayOn(date), nowUtc, CalendarDataMaximumAge, _readIsSlow, _calendarFailure is not null);
         }
     }
 
