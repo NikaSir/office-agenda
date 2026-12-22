@@ -53,6 +53,21 @@ void Assert(bool condition, string what)
     passed++;
 }
 
+if (OperatingSystem.IsWindows())
+{
+    using (OutlookAccess.Enter("test", 100))
+    {
+        bool excluded = false;
+        var thread = new Thread(() => {
+            try { using (OutlookAccess.Enter("test other", 100)) { } }
+            catch (TimeoutException) { excluded = true; }
+        });
+        thread.Start(); thread.Join();
+        Assert(excluded, "Outlook operations exclude concurrent client");
+    }
+    using (OutlookAccess.Enter("test released", 100)) { }
+}
+
 var secret = F(range.Start.AddHours(1), range.Start.AddHours(2), isPrivate: true);
 secret.AssignedCategories = "PrivateColor";
 secret.AssignedBody = InviteBody;
@@ -639,3 +654,4 @@ public sealed class FakePropertyAccessor(byte[] html)
         return html;
     }
 }
+
