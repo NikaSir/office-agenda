@@ -53,6 +53,11 @@ void Assert(bool condition, string what)
     passed++;
 }
 
+Assert(OutlookAccess.CalendarWaitMilliseconds == 8000 &&
+    OutlookAccess.RefreshInterval(OutlookAccess.BusyMessage) == TimeSpan.FromSeconds(4) &&
+    OutlookAccess.RefreshInterval(null) == TimeSpan.FromSeconds(45) &&
+    OutlookAccess.RefreshInterval("other error") == TimeSpan.FromSeconds(45),
+    "Contended Outlook access retries shortly without speeding other polling");
 if (OperatingSystem.IsWindows())
 {
     using (OutlookAccess.Enter("test", 100))

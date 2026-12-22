@@ -208,7 +208,7 @@ public partial class MainWindow : Window
         UpdateTrayTime(now);
         if (IsVisible)
             PaintTime(now);
-        if (_refreshRequested || Stopwatch.GetElapsedTime(_lastRefreshFinished) >= RefreshInterval)
+        if (_refreshRequested || Stopwatch.GetElapsedTime(_lastRefreshFinished) >= OutlookAccess.RefreshInterval(_calendarFailure))
         {
             await RefreshAsync(manual: false);
         }
@@ -428,10 +428,12 @@ public partial class MainWindow : Window
     {
         if (_calendarFailure is { } failure)
         {
-            var message = _snapshot?.HasDataIn(_visibleRange) == true
+            bool waiting = String.Equals(failure,OutlookAccess.BusyMessage,StringComparison.Ordinal);
+            var message = waiting ? "Ожидание доступа к Outlook · повтор автоматически"
+                : _snapshot?.HasDataIn(_visibleRange) == true
                 ? "Ошибка Outlook · показаны предыдущие данные"
                 : failure;
-            SetStatus(message, failure, showWarning: true);
+            SetStatus(message, failure, showWarning: !waiting);
         }
         else if (_snapshot?.HasPartialDaysIn(_visibleRange) == true)
         {
@@ -675,6 +677,7 @@ public partial class MainWindow : Window
             { IsPartial: true, LastCompleteReadAt: not null } => "В сохранённых данных встреч нет",
             { IsPartial: true } => "Данные неполные",
             not null => "Встреч нет",
+            _ when String.Equals(_calendarFailure,OutlookAccess.BusyMessage,StringComparison.Ordinal) => "Ожидание доступа к Outlook…",
             _ when _calendarFailure is not null || _readIsSlow => "Данные недоступны",
             _ => "Загрузка календаря…"
         };
@@ -968,3 +971,4 @@ public partial class MainWindow : Window
 
     private sealed record SettingsOwner(nint Handle) : Forms.IWin32Window;
 }
+

@@ -115,7 +115,7 @@ public sealed class OutlookCalendar : IDisposable
 
     private static T WithOutlook<T>(Func<object, T> action)
     {
-        using var access = OutlookAccess.Enter("calendar", 2000);
+        using var access = OutlookAccess.Enter("calendar", OutlookAccess.CalendarWaitMilliseconds);
         object? application = null;
         object? session = null;
         Marshal.ThrowExceptionForHR(CoInitializeEx(IntPtr.Zero, 2)); // COINIT_APARTMENTTHREADED
@@ -853,6 +853,10 @@ public sealed class OutlookCalendar : IDisposable
     // Shared same-user/session gate for synchronous Outlook calls and lifecycle transitions.
     internal sealed class OutlookAccess : System.IDisposable
     {
+        internal const int CalendarWaitMilliseconds = 8000;
+        internal const string BusyMessage = "Outlook занят другим приложением Office Tools. Повторите попытку.";
+        internal static System.TimeSpan RefreshInterval(string? error) =>
+            System.TimeSpan.FromSeconds(System.String.Equals(error,BusyMessage,System.StringComparison.Ordinal)?4:45);
         private readonly System.Threading.Mutex mutex;
         private readonly string operation;
         private bool held;
@@ -867,7 +871,7 @@ public sealed class OutlookCalendar : IDisposable
                 bool acquired;
                 try { acquired = mutex.WaitOne(timeoutMilliseconds); }
                 catch (System.Threading.AbandonedMutexException) { acquired = true; Log("abandoned previous operation"); }
-                if (!acquired) { Log(operation + ": busy"); throw new System.TimeoutException("Outlook занят другим приложением Office Tools. Повторите попытку."); }
+                if (!acquired) { Log(operation + ": busy"); throw new System.TimeoutException(BusyMessage); }
                 Log(operation + ": begin");
                 return new OutlookAccess(mutex, operation);
             }
