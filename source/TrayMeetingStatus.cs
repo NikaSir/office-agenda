@@ -13,7 +13,7 @@ internal static class TrayMeetingAvailability
     internal static readonly TimeSpan NoticePeriod = TimeSpan.FromMinutes(15);
 
     internal static CalendarDay? FreshDay(CalendarDay? day, DateTime nowUtc, TimeSpan maximumAge, bool readIsSlow, bool failed) =>
-        !readIsSlow && !failed && day is { IsPartial: false, LastCompleteReadAt: { } readAt } &&
+        !failed && day is { IsPartial: false, LastCompleteReadAt: { } readAt } &&
             readAt <= nowUtc && nowUtc - readAt <= maximumAge ? day : null;
 
     internal static (TrayMeetingStatus Status, DateTime NextCheckUtc) Evaluate(
