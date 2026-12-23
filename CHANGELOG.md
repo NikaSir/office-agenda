@@ -1,3 +1,7 @@
+# 0.1.1-beta009
+
+- Separate conference domain list and application/browser launch settings into two tabs; independent resets and validation, unchanged persisted settings and launch policy.
+
 # 0.1.1-beta008
 
 - Единая фирменная иконка Agenda из Office Tools Launcher; динамический индикатор встреч в трее без изменений.

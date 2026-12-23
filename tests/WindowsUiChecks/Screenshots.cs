@@ -155,7 +155,7 @@ internal static partial class Program
         var tabBounds = Enumerable.Range(0, tabs.TabCount).Select(tabs.GetTabRect).ToArray();
         Check(tabBounds.All(bounds => tabs.ClientRectangle.Contains(bounds) &&
             Math.Abs(bounds.Y - tabBounds[0].Y) <= settings.LogicalToDeviceUnits(4)),
-            "All four settings tabs remain accessible in one row at the minimum window width");
+            "All five settings tabs remain accessible in one row at the minimum window width");
         settings.Bounds = normalBounds;
         settings.PerformLayout();
         var calendarTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Календарь");
@@ -164,7 +164,7 @@ internal static partial class Program
         CheckSettingsTimeRangeAlignment(calendarTab);
         CheckSettingsScaleAndResize(settings, calendarTab);
         CheckTimeDraftSurvivesThemeChange(settings, tabs, panelTab, calendarTab);
-        tabs.SelectedTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "ВКС");
+        tabs.SelectedTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Ссылки ВКС");
         Check(!version.Visible, "The Conference tab keeps the settings version hidden");
         CheckConferenceSettings(tabs.SelectedTab);
         CheckSavedConferenceSettings(preferencesType, monitors);
@@ -281,21 +281,40 @@ internal static partial class Program
             "The conference tab shows six generic default domains " +
             $"(visible={list.Visible}, height={list.Height}, item height={list.ItemHeight}, count={list.Items.Count})");
         Check(!add.Enabled && !remove.Enabled, "Conference actions are unavailable until there is text or a selection");
-        var prefer = controls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: TrueConf");
-        var jitsi = controls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: Jitsi Meet");
-        var server = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
+        var settings = page.FindForm()!;
+        var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
+        var launch = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Запуск ВКС");
+        var launchControls = DescendantControls(launch).ToArray();
+        Check(!controls.OfType<Forms.ComboBox>().Any() && !launchControls.OfType<Forms.ListBox>().Any(),
+            "Conference links and launch policy have separate controls");
+        input.Text = "draft.example.org";
+        tabs.SelectedTab = launch;
+        var prefer = launchControls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: TrueConf");
+        var jitsi = launchControls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: Jitsi Meet");
+        var server = launchControls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
         Check(prefer.Visible && server.Visible && server.Enabled, "TrueConf launch controls are visible on the conference tab");
         prefer.SelectedIndex = 1;
         Check(!server.Enabled, "Disabling native launch disables the server field");
         prefer.SelectedIndex = 0;
         Check(server.Enabled && jitsi.Visible && jitsi.SelectedIndex == 0, "Jitsi defaults to automatic and TrueConf server is enabled again");
         jitsi.SelectedIndex = 1;
-        var settings = page.FindForm()!;
         var settingsValue = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
         Check(!(bool)settingsValue.GetType().GetProperty("PreferJitsi")!.GetValue(settingsValue)! &&
             (bool)settingsValue.GetType().GetProperty("PreferTrueConf")!.GetValue(settingsValue)!,
             "Jitsi browser mode is independent of TrueConf");
+        tabs.SelectedTab = page;
+        Check(input.Text == "draft.example.org" && jitsi.SelectedIndex == 1, "Switching tabs preserves unfinished domain and launch mode drafts");
+        var binding = BindingFlags.Instance | BindingFlags.NonPublic;
+        var defaults = Activator.CreateInstance(settingsValue.GetType())!;
+        settings.GetType().GetMethod("LoadConferenceLaunch", binding)!.Invoke(settings, [defaults]);
+        Check(input.Text == "draft.example.org" && jitsi.SelectedIndex == 0,
+            "Resetting launch settings preserves the pending domain input");
+        jitsi.SelectedIndex = 1;
+        settings.GetType().GetMethod("LoadConferenceDomains", binding)!.Invoke(settings, [defaults]);
+        Check(jitsi.SelectedIndex == 1 && string.IsNullOrEmpty(input.Text),
+            "Resetting link settings preserves launch mode");
         jitsi.SelectedIndex = 0;
+        input.Clear();
 
         var viewport = controls.OfType<Forms.Panel>().Single(panel => panel.AutoScroll);
         viewport.ScrollControlIntoView(input);
@@ -328,7 +347,7 @@ internal static partial class Program
             using var settings = (Forms.Form)Activator.CreateInstance(AgendaType("AgendaSettingsDialog"),
                 savedPreferences, monitors)!;
             var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
-            var conferenceTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "ВКС");
+            var conferenceTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Ссылки ВКС");
             tabs.SelectedTab = conferenceTab;
             settings.Show();
             settings.PerformLayout();
@@ -343,8 +362,11 @@ internal static partial class Program
 
             Check(DraftDomains().SequenceEqual(configuredDomains),
                 $"A saved list with {configuredDomains.Length} domains preserves the configured domains");
-            var server = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
+            var launchTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Запуск ВКС");
+            tabs.SelectedTab = launchTab;
+            var server = DescendantControls(launchTab).OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
             server.Text = workplaceDomain;
+            tabs.SelectedTab = conferenceTab;
             input.Text = workplaceDomain;
             add.PerformClick();
             Check(Equals(list.SelectedItem, workplaceDomain) &&

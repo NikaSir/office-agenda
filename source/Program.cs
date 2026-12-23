@@ -9,7 +9,7 @@ internal static class Program
     {
         if (args is [OutlookWorker.Argument])
             return OutlookWorker.Run();
-        if (args is ["--preview-settings", "panel" or "calendar" or "conference" or "alerts", ..])
+        if (args is ["--preview-settings", "panel" or "calendar" or "conference" or "conference-launch" or "alerts", ..])
         {
             AgendaColorMode? colorMode = args switch
             {
@@ -47,6 +47,8 @@ internal static class Program
                 dialog.SelectCalendarTab();
             else if (tab == "conference")
                 dialog.SelectConferenceTab();
+            else if (tab == "conference-launch")
+                dialog.SelectConferenceLaunchTab();
             else if (tab == "alerts")
                 dialog.SelectRemindersTab();
             if (compact)

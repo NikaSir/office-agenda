@@ -33,6 +33,12 @@ internal sealed partial class AgendaSettingsDialog
         Visible = false,
         Margin = new Forms.Padding(0, 2, 0, 3)
     };
+    private readonly Forms.Label _trueConfError = new()
+    {
+        AutoSize = true,
+        Visible = false,
+        Margin = new Forms.Padding(0, 2, 0, 3)
+    };
     private readonly SettingsChoice _preferTrueConf = Choice(("Автоматически", true), ("Браузер", false));
     private readonly SettingsChoice _preferJitsi = Choice(("Автоматически", true), ("Браузер", false));
     private readonly Forms.TextBox _trueConfServer = new() { AccessibleName = "Сервер TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0) };
@@ -41,7 +47,7 @@ internal sealed partial class AgendaSettingsDialog
     private readonly SettingsButton _addConference = new("Добавить", SettingsButtonKind.Neutral, 94);
     private readonly SettingsButton _removeConference = new("Удалить выбранный", SettingsButtonKind.Neutral, 0);
 
-    private Forms.TabPage MakeConferenceTab()
+    private Forms.TabPage MakeConferenceLinksTab()
     {
         var editor = new Forms.TableLayoutPanel
         {
@@ -86,36 +92,61 @@ internal sealed partial class AgendaSettingsDialog
         var content = new Forms.TableLayoutPanel
         {
             ColumnCount = 1,
-            RowCount = 9,
+            RowCount = 5,
             Dock = Forms.DockStyle.Fill,
-            MinimumSize = new Size(0, 495),
+            MinimumSize = new Size(0, 190),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
         content.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        for (int i = 0; i < 4; i++)
+            content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
         content.Controls.Add(new Forms.Label
         {
             Text = "Календарь ищет ссылки на эти домены в описании встречи.",
             AutoSize = true,
             Dock = Forms.DockStyle.Top,
             Margin = new Forms.Padding(0, 0, 0, 10)
-        }, 0, 4);
+        }, 0, 0);
         content.Controls.Add(new Forms.Label
         {
             Text = _conferenceInput.AccessibleName,
             AutoSize = true,
             Margin = new Forms.Padding(0, 0, 0, 3)
-        }, 0, 5);
-        content.Controls.Add(editor, 0, 6);
-        content.Controls.Add(_conferenceError, 0, 7);
-        content.Controls.Add(listRow, 0, 8);
+        }, 0, 1);
+        content.Controls.Add(editor, 0, 2);
+        content.Controls.Add(_conferenceError, 0, 3);
+        content.Controls.Add(listRow, 0, 4);
+        _addConference.Click += (_, _) => TryAddConferenceDomain();
+        _removeConference.Click += (_, _) => RemoveConferenceDomain();
+        _conferenceInput.TextChanged += (_, _) =>
+        {
+            _addConference.Enabled = !string.IsNullOrWhiteSpace(_conferenceInput.Text);
+            SetConferenceError(null);
+        };
+        _conferenceList.SelectedIndexChanged += (_, _) => UpdateConferenceList();
+        _conferenceList.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Forms.Keys.Delete)
+                return;
+            e.SuppressKeyPress = true;
+            RemoveConferenceDomain();
+        };
+
+        return ConferencePage("Ссылки ВКС", content);
+    }
+
+    private Forms.TabPage MakeConferenceLaunchTab()
+    {
+        var content = new Forms.TableLayoutPanel
+        {
+            ColumnCount = 1, RowCount = 6, MinimumSize = new Size(0, 300),
+            Padding = new Forms.Padding(5, 14, 4, 12)
+        };
+        content.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        for (int i = 0; i < 5; i++)
+            content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
         var serverRow = new Forms.TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = Forms.DockStyle.Top, AutoSize = true, Margin = Forms.Padding.Empty };
         serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
         serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
@@ -153,31 +184,20 @@ internal sealed partial class AgendaSettingsDialog
         content.Controls.Add(providers, 0, 0);
         content.Controls.Add(serverRow, 0, 1);
         content.Controls.Add(_trueConfShortLinks, 0, 2);
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
         content.Controls.Add(new Forms.Label
         {
             Text = "Если клиент недоступен, открывается исходная ссылка.",
             AutoSize = true, Margin = new Forms.Padding(0, 6, 0, 0)
-        }, 0, 3);
-        _preferTrueConf.SelectedIndexChanged += (_, _) => UpdateTrueConfControls();
-        _trueConfServer.TextChanged += (_, _) => SetConferenceError(null);
+        }, 0, 4);
+        content.Controls.Add(_trueConfError, 0, 3);
+        _preferTrueConf.SelectedIndexChanged += (_, _) => { UpdateTrueConfControls(); SetTrueConfError(null); };
+        _trueConfServer.TextChanged += (_, _) => SetTrueConfError(null);
 
-        _addConference.Click += (_, _) => TryAddConferenceDomain();
-        _removeConference.Click += (_, _) => RemoveConferenceDomain();
-        _conferenceInput.TextChanged += (_, _) =>
-        {
-            _addConference.Enabled = !string.IsNullOrWhiteSpace(_conferenceInput.Text);
-            SetConferenceError(null);
-        };
-        _conferenceList.SelectedIndexChanged += (_, _) => UpdateConferenceList();
-        _conferenceList.KeyDown += (_, e) =>
-        {
-            if (e.KeyCode != Forms.Keys.Delete)
-                return;
-            e.SuppressKeyPress = true;
-            RemoveConferenceDomain();
-        };
+        return ConferencePage("Запуск ВКС", content);
+    }
 
+    private Forms.TabPage ConferencePage(string title, Forms.TableLayoutPanel content)
+    {
         var scroll = new Forms.Panel { Dock = Forms.DockStyle.Fill, AutoScroll = true, TabStop = false };
         content.Dock = Forms.DockStyle.Top;
         scroll.Controls.Add(content);
@@ -196,7 +216,7 @@ internal sealed partial class AgendaSettingsDialog
         scroll.ClientSizeChanged += (_, _) => ResizeContent();
         content.SizeChanged += (_, _) => ResizeContent();
         ResizeContent();
-        var page = new Forms.TabPage("ВКС") { Font = _interfaceFont };
+        var page = new Forms.TabPage(title) { Font = _interfaceFont };
         page.Controls.Add(scroll);
         return page;
     }
@@ -212,11 +232,6 @@ internal sealed partial class AgendaSettingsDialog
 
     private void LoadConferenceDomains(AgendaPreferences preferences)
     {
-        Select(_preferTrueConf, preferences.PreferTrueConf);
-        Select(_preferJitsi, preferences.PreferJitsi);
-        _trueConfServer.Text = preferences.TrueConfServer;
-        _trueConfShortLinks.Checked = preferences.TrueConfShortLinks;
-        UpdateTrueConfControls();
         _conferenceInput.Clear();
         _addConference.Enabled = false;
         SetConferenceError(null);
@@ -234,6 +249,29 @@ internal sealed partial class AgendaSettingsDialog
         UpdateConferenceList();
     }
 
+    private void LoadConferenceLaunch(AgendaPreferences preferences)
+    {
+        Select(_preferTrueConf, preferences.PreferTrueConf);
+        Select(_preferJitsi, preferences.PreferJitsi);
+        _trueConfServer.Text = preferences.TrueConfServer;
+        _trueConfShortLinks.Checked = preferences.TrueConfShortLinks;
+        UpdateTrueConfControls();
+        SetTrueConfError(null);
+    }
+
+    private void SetTrueConfError(string? error)
+    {
+        _trueConfError.Text = error ?? string.Empty;
+        _trueConfError.Visible = error is not null;
+        _trueConfServer.AccessibleDescription = error;
+        if (error is not null)
+        {
+            _tabs.SelectedTab = _conferenceLaunchTab;
+            _trueConfServer.Select();
+            _trueConfServer.SelectAll();
+        }
+    }
+
     private void UpdateTrueConfControls()
     {
         _trueConfServer.Enabled = (_preferTrueConf.SelectedItem is Option<bool> { Value: true });
@@ -245,9 +283,7 @@ internal sealed partial class AgendaSettingsDialog
         if (!(_preferTrueConf.SelectedItem is Option<bool> { Value: true }) || string.IsNullOrWhiteSpace(_trueConfServer.Text) ||
             ConferenceLaunch.NormalizeServer(_trueConfServer.Text).Length != 0)
             return true;
-        _tabs.SelectedTab = _conferenceTab;
-        SetConferenceError("Введите имя сервера TrueConf без https:// и пути.");
-        _trueConfServer.Select();
+        SetTrueConfError("Введите имя сервера TrueConf без https:// и пути.");
         return false;
     }
 
@@ -276,7 +312,7 @@ internal sealed partial class AgendaSettingsDialog
         _conferenceInput.Clear();
         _conferenceList.SelectedIndex = index;
         UpdateConferenceList();
-        if (_tabs.SelectedTab == _conferenceTab)
+        if (_tabs.SelectedTab == _conferenceLinksTab)
             _conferenceInput.Select();
         return true;
     }
@@ -311,7 +347,7 @@ internal sealed partial class AgendaSettingsDialog
         if (error is null)
             return;
 
-        _tabs.SelectedTab = _conferenceTab;
+        _tabs.SelectedTab = _conferenceLinksTab;
         _conferenceInput.Select();
         _conferenceInput.SelectAll();
     }

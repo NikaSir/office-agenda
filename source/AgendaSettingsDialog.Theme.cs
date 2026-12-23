@@ -46,7 +46,7 @@ internal sealed partial class AgendaSettingsDialog
         _settingsResizeGrip.ForeColor = _version.ForeColor;
         _workHoursHint.ForeColor = _version.ForeColor;
         _conferenceEmpty.ForeColor = _version.ForeColor;
-        _conferenceError.ForeColor = _reminderError.ForeColor = _palette?.Error ?? SystemColors.ControlText;
+        _trueConfError.ForeColor = _conferenceError.ForeColor = _reminderError.ForeColor = _palette?.Error ?? SystemColors.ControlText;
         foreach (var button in new[] { _saveButton, _cancelButton, _resetButton, _addConference,
             _removeConference, _reminderBrowse, _reminderListen })
             button.Palette = _palette;
