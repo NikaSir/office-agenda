@@ -124,7 +124,8 @@ internal static partial class Program
             CheckFill(bitmap, clientTop, scale, 0.58, 0.80, 10, 18, headerColor,
                 $"The published {tab} title fills with NikaS yellow");
             var tabBackground = dark ? Drawing.Color.FromArgb(32, 38, 46) : Drawing.Color.White;
-            CheckFill(bitmap, clientTop, scale, 0.74, 0.83, 73, 83, tabBackground,
+            // Five tabs span the strip; sample the blank band below the captions and above the underline.
+            CheckFill(bitmap, clientTop, scale, 0.74, 0.83, 89, 94, tabBackground,
                 $"The published {tab} tab area has the {mode} background");
             CheckFill(bitmap, clientTop, scale, 0.05, 0.83, 63, 67, tabBackground,
                 $"Selected and unselected tabs share the {mode} background");
