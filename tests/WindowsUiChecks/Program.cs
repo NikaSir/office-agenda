@@ -38,8 +38,8 @@ internal static partial class Program
         {
             var screenshotDirectory = Environment.GetEnvironmentVariable("AGENDA_UI_SCREENSHOTS");
             RunChecks(window, screenshotDirectory);
-            CheckTrayIconPixels();
             CheckSettingsLayout();
+            CheckTrayIconPixels();
             CheckMeetingReminderWindow();
             CheckReminderStackSchedule();
             CheckMainTimelineReflow();
