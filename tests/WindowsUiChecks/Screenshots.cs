@@ -297,6 +297,16 @@ internal static partial class Program
             "Jitsi browser mode is independent of TrueConf");
         jitsi.SelectedIndex = 0;
 
+        var viewport = controls.OfType<Forms.Panel>().Single(panel => panel.AutoScroll);
+        viewport.ScrollControlIntoView(input);
+        Forms.Application.DoEvents();
+        Check(viewport.RectangleToScreen(viewport.ClientRectangle).Contains(input.RectangleToScreen(input.ClientRectangle)),
+            "Conference domain input scrolls fully into view");
+        viewport.ScrollControlIntoView(list);
+        Forms.Application.DoEvents();
+        Check(viewport.RectangleToScreen(viewport.ClientRectangle).IntersectsWith(list.RectangleToScreen(list.ClientRectangle)),
+            "Conference domain list remains reachable in the normal settings window");
+
         input.Text = "https://Video.Example.org:443/rooms/123";
         add.PerformClick();
         Check(list.Items.Count == 7 && Equals(list.SelectedItem, "video.example.org"),

@@ -179,7 +179,23 @@ internal sealed partial class AgendaSettingsDialog
         };
 
         var scroll = new Forms.Panel { Dock = Forms.DockStyle.Fill, AutoScroll = true, TabStop = false };
+        content.Dock = Forms.DockStyle.Top;
         scroll.Controls.Add(content);
+        // A Fill-docked child can suppress the WinForms scroll extent. Keep an
+        // explicit vertical minimum in physical units after WinForms DPI scaling.
+        void ResizeContent()
+        {
+            int minimum = content.MinimumSize.Height;
+            var extent = new Size(0, minimum);
+            if (scroll.AutoScrollMinSize != extent)
+                scroll.AutoScrollMinSize = extent;
+            int height = Math.Max(minimum, scroll.ClientSize.Height);
+            if (content.Height != height)
+                content.Height = height;
+        }
+        scroll.ClientSizeChanged += (_, _) => ResizeContent();
+        content.SizeChanged += (_, _) => ResizeContent();
+        ResizeContent();
         var page = new Forms.TabPage("ВКС") { Font = _interfaceFont };
         page.Controls.Add(scroll);
         return page;
