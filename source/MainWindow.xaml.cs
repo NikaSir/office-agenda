@@ -387,19 +387,33 @@ public partial class MainWindow : Window
 
     private void OpenMeetingLink(Uri address)
     {
-        if (_closed)
-            return;
+        if (!_closed && !ConferenceLaunch.Open(address, _preferences, TryShellOpen))
+            SetStatus("Не удалось открыть ссылку на ВКС", showWarning: true);
+    }
 
+    private void OpenMeetingInBrowser(Uri address)
+    {
+        if (!_closed && !TryShellOpen(address.OriginalString))
+            SetStatus("Не удалось открыть ссылку на ВКС", showWarning: true);
+    }
+
+    private static bool TryShellOpen(string target)
+    {
         try
         {
-            using var browser = Process.Start(new ProcessStartInfo(address.OriginalString)
+            if (target.StartsWith("trueconf:", StringComparison.Ordinal))
             {
-                UseShellExecute = true
-            });
+                using var handler = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"trueconf\shell\open\command");
+                if (handler?.GetValue(null) is not string command || string.IsNullOrWhiteSpace(command))
+                    return false;
+            }
+            using var process = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            // A successful shell handoff may return no process when an existing application handles it.
+            return true;
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            SetStatus("Не удалось открыть ссылку на ВКС", showWarning: true);
+            return false;
         }
     }
 
@@ -573,7 +587,8 @@ public partial class MainWindow : Window
             {
                 var actions = new MeetingCardActions(appointment => OpenAppointmentAsync(appointment),
                     appointment => OpenAppointmentAsync(appointment, openSeries: true),
-                    OpenMeetingLink, _dock.SetMeetingMenuOpen) { Dark = _isDark };
+                    OpenMeetingLink, _dock.SetMeetingMenuOpen) { Dark = _isDark,
+                        OpenBrowser = OpenMeetingInBrowser, HasNativeTarget = address => ConferenceLaunch.TrueConfTarget(address, _preferences) is not null };
                 IAgendaDayView view = viewMode == AgendaViewMode.List
                     ? new AgendaDayView(date, range.Start, actions, appearance, dark: _isDark, highContrast: _highContrast)
                     : new AgendaTimelineView(date, range.Start, actions, workHours, lunchBreak, appearance,
@@ -765,6 +780,9 @@ public partial class MainWindow : Window
         _preferences.Rows = preferences.Rows;
         _preferences.BackgroundOpacity = preferences.BackgroundOpacity;
         _preferences.ConferenceDomains = preferences.ConferenceDomains;
+        _preferences.PreferTrueConf = preferences.PreferTrueConf;
+        _preferences.TrueConfServer = preferences.TrueConfServer;
+        _preferences.TrueConfShortLinks = preferences.TrueConfShortLinks;
         _preferences.Reminders = preferences.Reminders;
         if (_preferences.Width != preferences.Width || _preferences.Height != preferences.Height)
         {

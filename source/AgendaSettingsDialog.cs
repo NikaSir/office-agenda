@@ -216,7 +216,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
                 WorkHours = workHours.IsValid ? workHours : _draft.WorkHours,
                 LunchBreak = ReadLunchBreak(),
                 Reminders = ReadReminders(),
-                ConferenceDomains = _conferenceList.Items.Cast<string>().ToArray()
+                ConferenceDomains = _conferenceList.Items.Cast<string>().ToArray(),
+                PreferTrueConf = _preferTrueConf.Checked,
+                TrueConfServer = ConferenceLaunch.NormalizeServer(_trueConfServer.Text),
+                TrueConfShortLinks = _trueConfShortLinks.Checked
             };
         }
     }
@@ -277,7 +280,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             return;
         }
 
-        if (ValidateReminders() && TryAddConferenceDomain())
+        if (ValidateReminders() && TryAddConferenceDomain() && ValidateTrueConf())
             DialogResult = Forms.DialogResult.OK;
     }
 

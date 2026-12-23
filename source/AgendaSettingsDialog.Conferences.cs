@@ -33,6 +33,10 @@ internal sealed partial class AgendaSettingsDialog
         Visible = false,
         Margin = new Forms.Padding(0, 2, 0, 3)
     };
+    private readonly Forms.CheckBox _preferTrueConf = new() { Text = "Открывать TrueConf в приложении", AutoSize = true, Margin = new Forms.Padding(0, 8, 0, 2) };
+    private readonly Forms.TextBox _trueConfServer = new() { AccessibleName = "Сервер TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0) };
+    private readonly Forms.CheckBox _trueConfShortLinks = new() { Text = "Короткие ссылки /ID (если ID совпадает)", AutoSize = true, Margin = new Forms.Padding(0, 2, 0, 0) };
+
     private readonly SettingsButton _addConference = new("Добавить", SettingsButtonKind.Neutral, 94);
     private readonly SettingsButton _removeConference = new("Удалить выбранный", SettingsButtonKind.Neutral, 0);
 
@@ -81,9 +85,9 @@ internal sealed partial class AgendaSettingsDialog
         var content = new Forms.TableLayoutPanel
         {
             ColumnCount = 1,
-            RowCount = 5,
+            RowCount = 8,
             Dock = Forms.DockStyle.Fill,
-            MinimumSize = new Size(0, 196),
+            MinimumSize = new Size(0, 276),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
         content.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
@@ -92,6 +96,9 @@ internal sealed partial class AgendaSettingsDialog
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.Controls.Add(new Forms.Label
         {
             Text = "Календарь ищет ссылки на эти домены в описании встречи.",
@@ -108,6 +115,16 @@ internal sealed partial class AgendaSettingsDialog
         content.Controls.Add(editor, 0, 2);
         content.Controls.Add(_conferenceError, 0, 3);
         content.Controls.Add(listRow, 0, 4);
+        var serverRow = new Forms.TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = Forms.DockStyle.Top, AutoSize = true, Margin = Forms.Padding.Empty };
+        serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
+        serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        serverRow.Controls.Add(new Forms.Label { Text = "Сервер TrueConf", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, 0);
+        serverRow.Controls.Add(_trueConfServer, 1, 0);
+        content.Controls.Add(_preferTrueConf, 0, 5);
+        content.Controls.Add(serverRow, 0, 6);
+        content.Controls.Add(_trueConfShortLinks, 0, 7);
+        _preferTrueConf.CheckedChanged += (_, _) => UpdateTrueConfControls();
+        _trueConfServer.TextChanged += (_, _) => SetConferenceError(null);
 
         _addConference.Click += (_, _) => TryAddConferenceDomain();
         _removeConference.Click += (_, _) => RemoveConferenceDomain();
@@ -143,6 +160,10 @@ internal sealed partial class AgendaSettingsDialog
 
     private void LoadConferenceDomains(AgendaPreferences preferences)
     {
+        _preferTrueConf.Checked = preferences.PreferTrueConf;
+        _trueConfServer.Text = preferences.TrueConfServer;
+        _trueConfShortLinks.Checked = preferences.TrueConfShortLinks;
+        UpdateTrueConfControls();
         _conferenceInput.Clear();
         _addConference.Enabled = false;
         SetConferenceError(null);
@@ -158,6 +179,23 @@ internal sealed partial class AgendaSettingsDialog
             _conferenceList.EndUpdate();
         }
         UpdateConferenceList();
+    }
+
+    private void UpdateTrueConfControls()
+    {
+        _trueConfServer.Enabled = _preferTrueConf.Checked;
+        _trueConfShortLinks.Enabled = _preferTrueConf.Checked;
+    }
+
+    private bool ValidateTrueConf()
+    {
+        if (!_preferTrueConf.Checked || string.IsNullOrWhiteSpace(_trueConfServer.Text) ||
+            ConferenceLaunch.NormalizeServer(_trueConfServer.Text).Length != 0)
+            return true;
+        _tabs.SelectedTab = _conferenceTab;
+        SetConferenceError("Введите имя сервера TrueConf без https:// и пути.");
+        _trueConfServer.Select();
+        return false;
     }
 
     private bool TryAddConferenceDomain()

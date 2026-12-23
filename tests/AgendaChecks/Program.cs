@@ -262,6 +262,31 @@ var springLunch = AgendaTimelineLayout.Build([], new DateTime(2026, 3, 29), time
 Check("Lunch shading spans the repeated hour and omits the skipped hour",
     fallLunch.LunchBreak is { StartMinute: 60, EndMinute: 150 } && springLunch.LunchBreak is null);
 
+var trueConf = new AgendaPreferences { TrueConfServer = "video.example.org" };
+var standardMeeting = new Uri("https://video.example.org/c/abc123");
+Check("TrueConf uses documented protocol for explicitly configured server",
+    ConferenceLaunch.TrueConfTarget(standardMeeting, trueConf) == @"trueconf:\c\abc123@video.example.org%23vcs");
+foreach (string unsafeLink in new[] {
+    "https://video.example.org.evil.example/c/123", "https://video.example.org/c/123?token=x",
+    "https://video.example.org/c/123#fragment", "https://video.example.org/c/a%2Fb",
+    "https://video.example.org:8443/c/123", "https://video.example.org/a/../c/123",
+    "https://user@video.example.org/c/123", "https://video.example.org/c/123/extra",
+    "https://video.example.org/123", "https://video.example.org/c/abc&force=1" })
+    Check("Browser fallback for unsupported invitation: " + unsafeLink,
+        ConferenceLaunch.TrueConfTarget(new Uri(unsafeLink), trueConf) is null);
+Check("Short numeric links require explicit opt-in", ConferenceLaunch.TrueConfTarget(
+    new Uri("https://video.example.org/123"), trueConf with { TrueConfShortLinks = true }) == @"trueconf:\c\123@video.example.org%23vcs");
+Check("Disabled or unconfigured TrueConf always uses browser",
+    ConferenceLaunch.TrueConfTarget(standardMeeting, trueConf with { PreferTrueConf = false }) is null &&
+    ConferenceLaunch.TrueConfTarget(standardMeeting, new AgendaPreferences()) is null);
+var attempted = new List<string>();
+Check("Missing native handler falls back to original link", ConferenceLaunch.Open(standardMeeting, trueConf,
+    target => { attempted.Add(target); return attempted.Count == 2; }) &&
+    attempted.SequenceEqual(new[] { @"trueconf:\c\abc123@video.example.org%23vcs", standardMeeting.OriginalString }));
+attempted.Clear();
+Check("Successful native handoff never opens browser", ConferenceLaunch.Open(standardMeeting, trueConf,
+    target => { attempted.Add(target); return true; }) && attempted.Count == 1 && attempted[0].StartsWith("trueconf:"));
+
 var settingsDirectory = Directory.CreateTempSubdirectory("nikas-agenda-checks-");
 try
 {
@@ -370,6 +395,11 @@ void CheckSettings(string settings)
     Check("Invalid reminder phases and corner normalize without replacing other choices",
         RestoredMatches(customReminders with { Reminders = customReminders.Reminders with
         { FirstMinutes = 15, SecondMinutes = 5, Corner = AgendaReminderCorner.BottomRight } }));
+    var nativePreferences = preferences with { TrueConfServer = "video.example.org", PreferTrueConf = false, TrueConfShortLinks = true };
+    nativePreferences.Save(settings);
+    Check("TrueConf preferences survive save and load", RestoredMatches(nativePreferences));
+    (nativePreferences with { TrueConfServer = "https://video.example.org/c/123" }).Save(settings);
+    Check("Invalid stored TrueConf server is cleared", RestoredMatches(nativePreferences with { TrueConfServer = "" }));
     var customDomains = preferences with { ConferenceDomains = ["video.example.org", "tc.meetings.example"] };
     customDomains.Save(settings);
     Check("A saved conference list retains custom entries and leaves removed starter domains absent",

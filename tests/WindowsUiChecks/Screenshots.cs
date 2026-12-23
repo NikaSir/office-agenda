@@ -281,6 +281,12 @@ internal static partial class Program
             "The conference tab shows six generic default domains " +
             $"(visible={list.Visible}, height={list.Height}, item height={list.ItemHeight}, count={list.Items.Count})");
         Check(!add.Enabled && !remove.Enabled, "Conference actions are unavailable until there is text or a selection");
+        var prefer = controls.OfType<Forms.CheckBox>().Single(control => control.Text == "Открывать TrueConf в приложении");
+        var server = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
+        Check(prefer.Visible && server.Visible && server.Enabled, "TrueConf launch controls are visible on the conference tab");
+        prefer.Checked = false;
+        Check(!server.Enabled, "Disabling native launch disables the server field");
+        prefer.Checked = true;
 
         input.Text = "https://Video.Example.org:443/rooms/123";
         add.PerformClick();
@@ -318,6 +324,8 @@ internal static partial class Program
 
             Check(DraftDomains().SequenceEqual(configuredDomains),
                 $"A saved list with {configuredDomains.Length} domains preserves the configured domains");
+            var server = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
+            server.Text = workplaceDomain;
             input.Text = workplaceDomain;
             add.PerformClick();
             Check(Equals(list.SelectedItem, workplaceDomain) &&
@@ -334,8 +342,9 @@ internal static partial class Program
             {
                 settings.AcceptButton!.PerformClick();
                 Check(settings.DialogResult == Forms.DialogResult.OK &&
-                    DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)),
-                    "Saving an accepted custom domain adds it to the custom list");
+                    DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)) &&
+                    Equals(preferencesType.GetProperty("TrueConfServer")!.GetValue(dialogPreferences.GetValue(settings)), workplaceDomain),
+                    "Saving an accepted custom domain retains the native server and domain list");
             }
         }
     }

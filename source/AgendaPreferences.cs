@@ -53,6 +53,9 @@ internal sealed record AgendaPreferences
     public double Height { get; set; } = 704;
     public string? MonitorDeviceName { get; set; }
     public AgendaReminderPreferences Reminders { get; set; } = AgendaReminderPreferences.Default;
+    public bool PreferTrueConf { get; set; } = true;
+    public string TrueConfServer { get; set; } = "";
+    public bool TrueConfShortLinks { get; set; }
     public string[] ConferenceDomains { get; set; } = OutlookAgenda.ConferenceDomains.CreateDefaults();
 
     public static AgendaPreferences Load() => Load(PreferencesPath, LegacyPreferencesPath);
@@ -88,6 +91,7 @@ internal sealed record AgendaPreferences
                 Height = Math.Clamp(preferences.Height, 280, 3000),
                 Reminders = preferences.Reminders.Normalize(),
                 ConferenceDomains = OutlookAgenda.ConferenceDomains.NormalizeAll(preferences.ConferenceDomains),
+                TrueConfServer = ConferenceLaunch.NormalizeServer(preferences.TrueConfServer),
                 MonitorDeviceName = string.IsNullOrWhiteSpace(preferences.MonitorDeviceName)
                     ? null : preferences.MonitorDeviceName
             };

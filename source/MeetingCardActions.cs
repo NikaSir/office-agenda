@@ -10,6 +10,8 @@ internal sealed record MeetingCardActions(
     Action<bool> SetMenuOpen)
 {
     internal bool Dark { get; init; }
+    internal Action<Uri>? OpenBrowser { get; init; }
+    internal Func<Uri, bool>? HasNativeTarget { get; init; }
 
     internal ContextMenu CreateMenu(CalendarAppointment appointment, Uri? link)
     {
@@ -39,6 +41,12 @@ internal sealed record MeetingCardActions(
         };
 
         var menu = new ContextMenu { Items = { open, series, video } };
+        if (link is not null && OpenBrowser is not null && HasNativeTarget?.Invoke(link) == true)
+        {
+            var browser = new MenuItem { Header = "Открыть ВКС в браузере" };
+            browser.Click += (_, e) => { e.Handled = true; OpenBrowser(link); };
+            menu.Items.Add(browser);
+        }
         if (Dark)
             ApplyDarkMenuColors(menu);
         menu.Opened += (_, _) => SetMenuOpen(true);
