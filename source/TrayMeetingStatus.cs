@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace OutlookAgenda;
 
 internal enum TrayMeetingStatus
@@ -19,8 +21,16 @@ internal static class TrayMeetingAvailability
     internal static (TrayMeetingStatus Status, DateTime NextCheckUtc) Evaluate(
         CalendarDay? day, DateTime nowUtc, CalendarDay? nextDay = null, DateTime? dayEndUtc = null)
     {
+        var result = EvaluateDetails(day, nowUtc, nextDay, dayEndUtc);
+        return (result.Status, result.NextCheckUtc);
+    }
+
+    // Keep the actual meeting boundary separate from the next evaluation time (e.g. midnight).
+    private static (TrayMeetingStatus Status, DateTime NextCheckUtc, DateTime MeetingBoundaryUtc) EvaluateDetails(
+        CalendarDay? day, DateTime nowUtc, CalendarDay? nextDay, DateTime? dayEndUtc)
+    {
         if (day is not { IsPartial: false, LastCompleteReadAt: not null })
-            return (TrayMeetingStatus.Unknown, DateTime.MaxValue);
+            return (TrayMeetingStatus.Unknown, DateTime.MaxValue, DateTime.MaxValue);
 
         var nextStartUtc = DateTime.MaxValue;
         var activeEndUtc = DateTime.MaxValue;
@@ -65,7 +75,38 @@ internal static class TrayMeetingAvailability
             nextMeetingCheckUtc = nextStartUtc - NoticePeriod;
         }
 
-        return (status, nextMeetingCheckUtc < nextDayCheckUtc ? nextMeetingCheckUtc : nextDayCheckUtc);
+        return (status, nextMeetingCheckUtc < nextDayCheckUtc ? nextMeetingCheckUtc : nextDayCheckUtc,
+            status == TrayMeetingStatus.Busy ? activeEndUtc : status == TrayMeetingStatus.Upcoming ? nextStartUtc : DateTime.MaxValue);
+    }
+
+    // Tooltip is computed from the same confirmed state as the icon. Countdown changes
+    // are scheduled independently, so Windows does not get a replacement icon each minute.
+    internal static (TrayMeetingStatus Status, DateTime NextCheckUtc, string Tooltip) Present(
+        CalendarDay? day, DateTime nowUtc, TimeZoneInfo localZone, CalendarDay? nextDay = null, DateTime? dayEndUtc = null)
+    {
+        var (status, nextCheck, boundary) = EvaluateDetails(day, nowUtc, nextDay, dayEndUtc);
+        string tooltip;
+        switch (status)
+        {
+            case TrayMeetingStatus.Busy:
+                var localEnd = TimeZoneInfo.ConvertTimeFromUtc(boundary, localZone);
+                tooltip = "Идёт встреча · до " + localEnd.ToString("HH:mm", CultureInfo.InvariantCulture);
+                break;
+            case TrayMeetingStatus.Upcoming:
+                int remaining = Math.Max(1, (int)Math.Ceiling((boundary - nowUtc).TotalMinutes));
+                tooltip = "До встречи " + remaining.ToString(CultureInfo.InvariantCulture) + " мин";
+                var nextMinute = boundary.AddMinutes(1 - remaining);
+                if (nextMinute < nextCheck)
+                    nextCheck = nextMinute;
+                break;
+            case TrayMeetingStatus.Free:
+                tooltip = "Сейчас свободно";
+                break;
+            default:
+                tooltip = "Данные календаря недоступны";
+                break;
+        }
+        return (status, nextCheck, tooltip);
     }
 
     private static void FindBoundaries(CalendarDay day, DateTime nowUtc, ref DateTime nextStartUtc, ref DateTime activeEndUtc)
