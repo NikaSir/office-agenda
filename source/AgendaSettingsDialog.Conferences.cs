@@ -41,9 +41,9 @@ internal sealed partial class AgendaSettingsDialog
     };
     private readonly SettingsChoice _preferTrueConf = Choice(("Автоматически", true), ("Браузер", false));
     private readonly SettingsChoice _preferJitsi = Choice(("Автоматически", true), ("Браузер", false));
-    private readonly Forms.TextBox _trueConfServer = new() { AccessibleName = "Сервер TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0), MaxLength = 253 };
-    private readonly Forms.TextBox _trueConfOrganization = new() { AccessibleName = "Организация TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0), MaxLength = 200 };
-    private readonly Forms.ListBox _trueConfServers = new() { AccessibleName = "Серверы TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, HorizontalScrollbar = true, IntegralHeight = false, MinimumSize = new Size(0, 83) };
+    private readonly Forms.TextBox _trueConfServer = new() { AccessibleName = "Сервер TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(0, 4, 0, 4), MaxLength = 253 };
+    private readonly Forms.TextBox _trueConfOrganization = new() { AccessibleName = "Организация TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(0, 4, 0, 4), MaxLength = 200 };
+    private readonly Forms.ListBox _trueConfServers = new() { AccessibleName = "Серверы TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, HorizontalScrollbar = true, IntegralHeight = false, MinimumSize = new Size(0, 80), Margin = Forms.Padding.Empty };
     private readonly SettingsButton _newTrueConf = new("Новая запись", SettingsButtonKind.Neutral, 0);
     private readonly SettingsButton _applyTrueConf = new("Добавить", SettingsButtonKind.Neutral, 0);
     private readonly SettingsButton _removeTrueConf = new("Удалить", SettingsButtonKind.Neutral, 0);
@@ -147,24 +147,29 @@ internal sealed partial class AgendaSettingsDialog
     {
         var content = new Forms.TableLayoutPanel
         {
-            ColumnCount = 1, RowCount = 8, MinimumSize = new Size(0, 430),
+            ColumnCount = 1, RowCount = 9, MinimumSize = new Size(0, 450),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
         content.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        // The server list is a short configuration list, not the main work area.
+        // Leave extra height below the editor instead of stretching it on large windows.
         for (int i = 0; i < 8; i++)
-            content.RowStyles.Add(new Forms.RowStyle(i == 3 ? Forms.SizeType.Percent : Forms.SizeType.AutoSize, i == 3 ? 100 : 0));
-        var serverEditor = new Forms.TableLayoutPanel { ColumnCount = 2, RowCount = 2, Dock = Forms.DockStyle.Top, AutoSize = true, Margin = new Forms.Padding(0, 6, 0, 0) };
+            content.RowStyles.Add(i == 3
+                ? new Forms.RowStyle(Forms.SizeType.Absolute, 104)
+                : new Forms.RowStyle(Forms.SizeType.AutoSize));
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+        var serverEditor = new Forms.TableLayoutPanel { ColumnCount = 2, RowCount = 2, Dock = Forms.DockStyle.Top, AutoSize = true, Margin = new Forms.Padding(0, 8, 0, 0) };
         serverEditor.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
         serverEditor.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        serverEditor.Controls.Add(new Forms.Label { Text = "Организация", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, 0);
+        serverEditor.Controls.Add(new Forms.Label { Text = "Организация", AutoSize = true, Anchor = Forms.AnchorStyles.Left, Margin = new Forms.Padding(0, 4, 10, 4) }, 0, 0);
         serverEditor.Controls.Add(_trueConfOrganization, 1, 0);
-        serverEditor.Controls.Add(new Forms.Label { Text = "Домен сервера", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, 1);
+        serverEditor.Controls.Add(new Forms.Label { Text = "Домен сервера", AutoSize = true, Anchor = Forms.AnchorStyles.Left, Margin = new Forms.Padding(0, 4, 10, 4) }, 0, 1);
         serverEditor.Controls.Add(_trueConfServer, 1, 1);
         // Keep the editable domain list separate from the provider launch policy.
         var providers = new Forms.TableLayoutPanel
         {
             ColumnCount = 3, Dock = Forms.DockStyle.Top, AutoSize = true,
-            AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Margin = new Forms.Padding(0, 8, 0, 4)
+            AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Margin = new Forms.Padding(0, 0, 0, 6)
         };
         providers.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
         providers.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
@@ -173,15 +178,16 @@ internal sealed partial class AgendaSettingsDialog
         {
             providers.RowCount = row + 1;
             providers.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-            providers.Controls.Add(new Forms.Label { Text = label, AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, row);
+            providers.Controls.Add(new Forms.Label { Text = label, AutoSize = true, Anchor = Forms.AnchorStyles.Left, Margin = new Forms.Padding(0, 4, 10, 4) }, 0, row);
             if (choice is not null)
             {
                 choice.AccessibleName = "Способ подключения: " + label;
+                choice.Margin = new Forms.Padding(0, 4, 8, 4);
                 providers.Controls.Add(choice, 1, row);
             }
             else
                 providers.Controls.Add(new Forms.Label { Text = "Браузер", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 1, row);
-            providers.Controls.Add(new Forms.Label { Text = note, AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 2, row);
+            providers.Controls.Add(new Forms.Label { Text = note, AutoSize = true, Anchor = Forms.AnchorStyles.Left, Margin = new Forms.Padding(0, 4, 0, 4) }, 2, row);
         }
         AddProvider(0, "TrueConf", _preferTrueConf, MainWindow.HasConferenceHandler("trueconf") ? "Протокол найден" : "Нет протокола");
         AddProvider(1, "Jitsi Meet", _preferJitsi, MainWindow.HasConferenceHandler("jitsi-meet") ? "Протокол найден" : "Нет протокола");
@@ -189,12 +195,12 @@ internal sealed partial class AgendaSettingsDialog
         content.Controls.Add(new Forms.Label
         {
             Text = "Браузер: МТС Линк / Webinar, Яндекс Телемост,\nGoogle Meet, iMind.",
-            AutoSize = true, Margin = new Forms.Padding(0, 3, 0, 0)
+            AutoSize = true, Margin = new Forms.Padding(0, 2, 0, 4)
         }, 0, 1);
         content.Controls.Add(new Forms.Label
         {
             Text = "Серверы TrueConf", Font = _headingFont, AutoSize = true,
-            Margin = new Forms.Padding(0, 12, 0, 4)
+            Margin = new Forms.Padding(0, 12, 0, 6)
         }, 0, 2);
         content.Controls.Add(_trueConfServers, 0, 3);
         content.Controls.Add(serverEditor, 0, 4);
@@ -202,7 +208,7 @@ internal sealed partial class AgendaSettingsDialog
         var commands = new Forms.FlowLayoutPanel
         {
             Dock = Forms.DockStyle.Top, AutoSize = true, WrapContents = false,
-            Margin = new Forms.Padding(0, 4, 0, 0)
+            Margin = new Forms.Padding(0, 8, 0, 0)
         };
         commands.Controls.AddRange([_newTrueConf, _applyTrueConf, _removeTrueConf]);
         content.Controls.Add(commands, 0, 6);
@@ -212,7 +218,7 @@ internal sealed partial class AgendaSettingsDialog
         footer.Controls.Add(new Forms.Label
         {
             Text = "Если клиент недоступен, открывается исходная ссылка.",
-            AutoSize = true, Margin = new Forms.Padding(0, 3, 0, 0)
+            AutoSize = true, Margin = new Forms.Padding(0, 6, 0, 0)
         });
         content.Controls.Add(footer, 0, 7);
         _trueConfServers.SelectedIndexChanged += (_, _) =>

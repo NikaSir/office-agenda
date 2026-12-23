@@ -1,3 +1,7 @@
+# 0.1.1-beta011
+
+- Вкладка «Запуск ВКС»: компактный список серверов, разделённые строки способов подключения, выровненные поля организации и домена; логика, данные и протоколы без изменений.
+
 # 0.1.1-beta010
 
 - Multiple TrueConf organizations and exact server domains, independent short-link permissions; legacy migration, automatic domain discovery, browser fallback and local configuration only.

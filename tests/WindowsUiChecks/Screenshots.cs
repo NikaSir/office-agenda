@@ -322,6 +322,29 @@ internal static partial class Program
         var apply = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
         var newServer = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Новая запись");
         var deleteServer = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Удалить");
+        // At both ordinary and enlarged sizes the server list remains compact and
+        // the editors have distinct aligned rows, rather than touching borders.
+        void CheckServerEditorLayout()
+        {
+            Forms.Application.DoEvents();
+            var organizationBounds = org.RectangleToScreen(org.ClientRectangle);
+            var serverBounds = server.RectangleToScreen(server.ClientRectangle);
+            var providerBounds = prefer.RectangleToScreen(prefer.ClientRectangle);
+            var jitsiBounds = jitsi.RectangleToScreen(jitsi.ClientRectangle);
+            Check(endpointList.Height <= endpointList.ItemHeight * 10,
+                "The TrueConf list does not consume all available vertical space");
+            Check(organizationBounds.Left == serverBounds.Left && organizationBounds.Right == serverBounds.Right &&
+                serverBounds.Top - organizationBounds.Bottom >= 4,
+                "TrueConf editor fields align and have visible spacing");
+            Check(jitsiBounds.Top - providerBounds.Bottom >= 4,
+                "Provider controls have distinct rows");
+        }
+        CheckServerEditorLayout();
+        var originalSize = settings.Size;
+        settings.Size = new Drawing.Size(originalSize.Width + 120, originalSize.Height + 150);
+        CheckServerEditorLayout();
+        settings.Size = originalSize;
+        Forms.Application.DoEvents();
         org.Text = "Организация A"; server.Text = "first.example.org"; shortLinks.Checked = true;
         apply.PerformClick();
         newServer.PerformClick();
