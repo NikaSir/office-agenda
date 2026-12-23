@@ -21,6 +21,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify approved Agenda icon
+        shell: pwsh
+        run: |
+          if ((Get-FileHash source/Agenda.ico -Algorithm SHA256).Hash -ne 'a05372892288564ca5c6ea3ca238a7db205bd79cf9ccf9509826f48963bfc842') {
+            throw 'Agenda icon must match the approved Launcher asset.'
+          }
+
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
