@@ -281,12 +281,21 @@ internal static partial class Program
             "The conference tab shows six generic default domains " +
             $"(visible={list.Visible}, height={list.Height}, item height={list.ItemHeight}, count={list.Items.Count})");
         Check(!add.Enabled && !remove.Enabled, "Conference actions are unavailable until there is text or a selection");
-        var prefer = controls.OfType<Forms.CheckBox>().Single(control => control.Text == "Открывать TrueConf в приложении");
+        var prefer = controls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: TrueConf");
+        var jitsi = controls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: Jitsi Meet");
         var server = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
         Check(prefer.Visible && server.Visible && server.Enabled, "TrueConf launch controls are visible on the conference tab");
-        prefer.Checked = false;
+        prefer.SelectedIndex = 1;
         Check(!server.Enabled, "Disabling native launch disables the server field");
-        prefer.Checked = true;
+        prefer.SelectedIndex = 0;
+        Check(server.Enabled && jitsi.Visible && jitsi.SelectedIndex == 0, "Jitsi defaults to automatic and TrueConf server is enabled again");
+        jitsi.SelectedIndex = 1;
+        var settings = page.FindForm()!;
+        var settingsValue = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+        Check(!(bool)settingsValue.GetType().GetProperty("PreferJitsi")!.GetValue(settingsValue)! &&
+            (bool)settingsValue.GetType().GetProperty("PreferTrueConf")!.GetValue(settingsValue)!,
+            "Jitsi browser mode is independent of TrueConf");
+        jitsi.SelectedIndex = 0;
 
         input.Text = "https://Video.Example.org:443/rooms/123";
         add.PerformClick();
