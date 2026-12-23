@@ -35,9 +35,31 @@ internal static class ConferenceLaunch
         return @"trueconf:\c\" + match.Groups[1].Value + "@" + host + "%23vcs";
     }
 
+    // Jitsi documents a host-qualified jitsi-meet:// link. Do not lose tokens,
+    // settings fragments or tenant paths when converting an invitation.
+    internal static string? JitsiTarget(Uri address, AgendaPreferences preferences)
+    {
+        if (!preferences.PreferJitsi || !address.IsAbsoluteUri)
+            return null;
+        var match = Regex.Match(address.OriginalString,
+            @"\Ahttps://meet\.jit\.si/([a-z0-9][a-z0-9_-]{0,127})/?\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!match.Success)
+            return null;
+        string room = match.Groups[1].Value;
+        if (room.Equals("http-bind", StringComparison.OrdinalIgnoreCase) ||
+            room.Equals("xmpp-websocket", StringComparison.OrdinalIgnoreCase) ||
+            room.Equals("external_api", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return "jitsi-meet://meet.jit.si/" + room;
+    }
+
+    internal static string? NativeTarget(Uri address, AgendaPreferences preferences) =>
+        TrueConfTarget(address, preferences) ?? JitsiTarget(address, preferences);
+
     internal static bool Open(Uri address, AgendaPreferences preferences, Func<string, bool> shellOpen)
     {
-        if (TrueConfTarget(address, preferences) is { } target && shellOpen(target))
+        if (NativeTarget(address, preferences) is { } target && shellOpen(target))
             return true;
         return shellOpen(address.OriginalString);
     }

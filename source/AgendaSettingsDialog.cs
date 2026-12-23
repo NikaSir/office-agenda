@@ -217,7 +217,8 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
                 LunchBreak = ReadLunchBreak(),
                 Reminders = ReadReminders(),
                 ConferenceDomains = _conferenceList.Items.Cast<string>().ToArray(),
-                PreferTrueConf = _preferTrueConf.Checked,
+                PreferTrueConf = Selected<bool>(_preferTrueConf),
+                PreferJitsi = Selected<bool>(_preferJitsi),
                 TrueConfServer = ConferenceLaunch.NormalizeServer(_trueConfServer.Text),
                 TrueConfShortLinks = _trueConfShortLinks.Checked
             };

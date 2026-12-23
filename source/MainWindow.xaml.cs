@@ -397,16 +397,29 @@ public partial class MainWindow : Window
             SetStatus("Не удалось открыть ссылку на ВКС", showWarning: true);
     }
 
+    internal static bool HasConferenceHandler(string protocol)
+    {
+        if (protocol is not ("trueconf" or "jitsi-meet"))
+            return false;
+        try
+        {
+            using var handler = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(protocol + @"\shell\open\command");
+            return handler?.GetValue(null) is string command && !string.IsNullOrWhiteSpace(command);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+        {
+            return false;
+        }
+    }
+
     private static bool TryShellOpen(string target)
     {
         try
         {
-            if (target.StartsWith("trueconf:", StringComparison.Ordinal))
-            {
-                using var handler = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"trueconf\shell\open\command");
-                if (handler?.GetValue(null) is not string command || string.IsNullOrWhiteSpace(command))
-                    return false;
-            }
+            string? protocol = target.StartsWith("trueconf:", StringComparison.Ordinal) ? "trueconf" :
+                target.StartsWith("jitsi-meet:", StringComparison.Ordinal) ? "jitsi-meet" : null;
+            if (protocol is not null && !HasConferenceHandler(protocol))
+                return false;
             using var process = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
             // A successful shell handoff may return no process when an existing application handles it.
             return true;
@@ -588,7 +601,7 @@ public partial class MainWindow : Window
                 var actions = new MeetingCardActions(appointment => OpenAppointmentAsync(appointment),
                     appointment => OpenAppointmentAsync(appointment, openSeries: true),
                     OpenMeetingLink, _dock.SetMeetingMenuOpen) { Dark = _isDark,
-                        OpenBrowser = OpenMeetingInBrowser, HasNativeTarget = address => ConferenceLaunch.TrueConfTarget(address, _preferences) is not null };
+                        OpenBrowser = OpenMeetingInBrowser, HasNativeTarget = address => ConferenceLaunch.NativeTarget(address, _preferences) is not null };
                 IAgendaDayView view = viewMode == AgendaViewMode.List
                     ? new AgendaDayView(date, range.Start, actions, appearance, dark: _isDark, highContrast: _highContrast)
                     : new AgendaTimelineView(date, range.Start, actions, workHours, lunchBreak, appearance,
@@ -781,6 +794,7 @@ public partial class MainWindow : Window
         _preferences.BackgroundOpacity = preferences.BackgroundOpacity;
         _preferences.ConferenceDomains = preferences.ConferenceDomains;
         _preferences.PreferTrueConf = preferences.PreferTrueConf;
+        _preferences.PreferJitsi = preferences.PreferJitsi;
         _preferences.TrueConfServer = preferences.TrueConfServer;
         _preferences.TrueConfShortLinks = preferences.TrueConfShortLinks;
         _preferences.Reminders = preferences.Reminders;
@@ -987,4 +1001,3 @@ public partial class MainWindow : Window
 
     private sealed record SettingsOwner(nint Handle) : Forms.IWin32Window;
 }
-

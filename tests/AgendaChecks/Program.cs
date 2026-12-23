@@ -287,6 +287,26 @@ attempted.Clear();
 Check("Successful native handoff never opens browser", ConferenceLaunch.Open(standardMeeting, trueConf,
     target => { attempted.Add(target); return true; }) && attempted.Count == 1 && attempted[0].StartsWith("trueconf:"));
 
+var jitsiMeeting = new Uri("https://meet.jit.si/Example_Room-1");
+Check("Jitsi uses host-qualified documented deep link", ConferenceLaunch.NativeTarget(jitsiMeeting,
+    new AgendaPreferences()) == "jitsi-meet://meet.jit.si/Example_Room-1");
+Check("Jitsi browser preference suppresses native launch", ConferenceLaunch.NativeTarget(jitsiMeeting,
+    new AgendaPreferences { PreferJitsi = false }) is null);
+foreach (string link in new[] { "https://meet.jit.si.evil.example/Room", "https://meet.jit.si/Room?jwt=secret",
+    "https://meet.jit.si/Room#config.startWithAudioMuted=true", "https://meet.jit.si/Room%2FExtra",
+    "https://meet.jit.si:8443/Room", "https://user@meet.jit.si/Room", "https://meet.jit.si/a/../Room",
+    "http://meet.jit.si/Room", "https://meet.jit.si/Room/extra", "https://meet.jit.si/http-bind",
+    "https://my.mts-link.ru/123/456", "https://events.webinar.ru/123/456", "https://telemost.yandex.ru/j/123",
+    "https://meet.google.com/abc-defg-hij", "https://vcs.imind.ru/#join:123" })
+    Check("Preserve original URL: " + link, ConferenceLaunch.NativeTarget(new Uri(link), new AgendaPreferences()) is null);
+attempted.Clear();
+Check("Jitsi missing handler uses original HTTPS URL", ConferenceLaunch.Open(jitsiMeeting, new AgendaPreferences(),
+    target => { attempted.Add(target); return attempted.Count == 2; }) &&
+    attempted.SequenceEqual(new[] { "jitsi-meet://meet.jit.si/Example_Room-1", jitsiMeeting.OriginalString }));
+attempted.Clear();
+Check("Jitsi successful handoff does not open web", ConferenceLaunch.Open(jitsiMeeting, new AgendaPreferences(),
+    target => { attempted.Add(target); return true; }) && attempted.Count == 1 && attempted[0].StartsWith("jitsi-meet:"));
+
 var settingsDirectory = Directory.CreateTempSubdirectory("nikas-agenda-checks-");
 try
 {
@@ -395,7 +415,7 @@ void CheckSettings(string settings)
     Check("Invalid reminder phases and corner normalize without replacing other choices",
         RestoredMatches(customReminders with { Reminders = customReminders.Reminders with
         { FirstMinutes = 15, SecondMinutes = 5, Corner = AgendaReminderCorner.BottomRight } }));
-    var nativePreferences = preferences with { TrueConfServer = "video.example.org", PreferTrueConf = false, TrueConfShortLinks = true };
+    var nativePreferences = preferences with { TrueConfServer = "video.example.org", PreferTrueConf = false, TrueConfShortLinks = true, PreferJitsi = false };
     nativePreferences.Save(settings);
     Check("TrueConf preferences survive save and load", RestoredMatches(nativePreferences));
     (nativePreferences with { TrueConfServer = "https://video.example.org/c/123" }).Save(settings);

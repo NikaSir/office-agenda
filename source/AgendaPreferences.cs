@@ -54,6 +54,7 @@ internal sealed record AgendaPreferences
     public string? MonitorDeviceName { get; set; }
     public AgendaReminderPreferences Reminders { get; set; } = AgendaReminderPreferences.Default;
     public bool PreferTrueConf { get; set; } = true;
+    public bool PreferJitsi { get; set; } = true;
     public string TrueConfServer { get; set; } = "";
     public bool TrueConfShortLinks { get; set; }
     public string[] ConferenceDomains { get; set; } = OutlookAgenda.ConferenceDomains.CreateDefaults();

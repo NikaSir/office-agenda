@@ -33,7 +33,8 @@ internal sealed partial class AgendaSettingsDialog
         Visible = false,
         Margin = new Forms.Padding(0, 2, 0, 3)
     };
-    private readonly Forms.CheckBox _preferTrueConf = new() { Text = "Открывать TrueConf в приложении", AutoSize = true, Margin = new Forms.Padding(0, 8, 0, 2) };
+    private readonly SettingsChoice _preferTrueConf = Choice(("Автоматически", true), ("Браузер", false));
+    private readonly SettingsChoice _preferJitsi = Choice(("Автоматически", true), ("Браузер", false));
     private readonly Forms.TextBox _trueConfServer = new() { AccessibleName = "Сервер TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0) };
     private readonly Forms.CheckBox _trueConfShortLinks = new() { Text = "Короткие ссылки /ID (если ID совпадает)", AutoSize = true, Margin = new Forms.Padding(0, 2, 0, 0) };
 
@@ -85,9 +86,9 @@ internal sealed partial class AgendaSettingsDialog
         var content = new Forms.TableLayoutPanel
         {
             ColumnCount = 1,
-            RowCount = 8,
+            RowCount = 9,
             Dock = Forms.DockStyle.Fill,
-            MinimumSize = new Size(0, 276),
+            MinimumSize = new Size(0, 495),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
         content.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
@@ -95,7 +96,7 @@ internal sealed partial class AgendaSettingsDialog
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
@@ -105,25 +106,60 @@ internal sealed partial class AgendaSettingsDialog
             AutoSize = true,
             Dock = Forms.DockStyle.Top,
             Margin = new Forms.Padding(0, 0, 0, 10)
-        }, 0, 0);
+        }, 0, 4);
         content.Controls.Add(new Forms.Label
         {
             Text = _conferenceInput.AccessibleName,
             AutoSize = true,
             Margin = new Forms.Padding(0, 0, 0, 3)
-        }, 0, 1);
-        content.Controls.Add(editor, 0, 2);
-        content.Controls.Add(_conferenceError, 0, 3);
-        content.Controls.Add(listRow, 0, 4);
+        }, 0, 5);
+        content.Controls.Add(editor, 0, 6);
+        content.Controls.Add(_conferenceError, 0, 7);
+        content.Controls.Add(listRow, 0, 8);
         var serverRow = new Forms.TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = Forms.DockStyle.Top, AutoSize = true, Margin = Forms.Padding.Empty };
         serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
         serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
         serverRow.Controls.Add(new Forms.Label { Text = "Сервер TrueConf", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, 0);
         serverRow.Controls.Add(_trueConfServer, 1, 0);
-        content.Controls.Add(_preferTrueConf, 0, 5);
-        content.Controls.Add(serverRow, 0, 6);
-        content.Controls.Add(_trueConfShortLinks, 0, 7);
-        _preferTrueConf.CheckedChanged += (_, _) => UpdateTrueConfControls();
+        // Keep the editable domain list separate from the provider launch policy.
+        var providers = new Forms.TableLayoutPanel
+        {
+            ColumnCount = 3, Dock = Forms.DockStyle.Top, AutoSize = true,
+            AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Margin = new Forms.Padding(0, 8, 0, 4)
+        };
+        providers.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
+        providers.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        providers.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
+        void AddProvider(int row, string label, SettingsChoice? choice, string note)
+        {
+            providers.RowCount = row + 1;
+            providers.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+            providers.Controls.Add(new Forms.Label { Text = label, AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, row);
+            if (choice is not null)
+            {
+                choice.AccessibleName = "Способ подключения: " + label;
+                providers.Controls.Add(choice, 1, row);
+            }
+            else
+                providers.Controls.Add(new Forms.Label { Text = "Браузер", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 1, row);
+            providers.Controls.Add(new Forms.Label { Text = note, AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 2, row);
+        }
+        AddProvider(0, "TrueConf", _preferTrueConf, MainWindow.HasConferenceHandler("trueconf") ? "Протокол найден" : "Нет протокола");
+        AddProvider(1, "Jitsi Meet", _preferJitsi, MainWindow.HasConferenceHandler("jitsi-meet") ? "Протокол найден" : "Нет протокола");
+        AddProvider(2, "МТС Линк / Webinar", null, "Страница сервиса");
+        AddProvider(3, "Яндекс Телемост", null, "Страница сервиса");
+        AddProvider(4, "Google Meet", null, "Веб-приложение");
+        AddProvider(5, "iMind", null, "");
+        content.Controls.Add(providers, 0, 0);
+        content.Controls.Add(serverRow, 0, 1);
+        content.Controls.Add(_trueConfShortLinks, 0, 2);
+        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+        content.Controls.Add(new Forms.Label
+        {
+            Text = "Если клиент недоступен, открывается исходная ссылка.",
+            AutoSize = true, Margin = new Forms.Padding(0, 6, 0, 0)
+        }, 0, 3);
+        _preferTrueConf.SelectedIndexChanged += (_, _) => UpdateTrueConfControls();
         _trueConfServer.TextChanged += (_, _) => SetConferenceError(null);
 
         _addConference.Click += (_, _) => TryAddConferenceDomain();
@@ -160,7 +196,8 @@ internal sealed partial class AgendaSettingsDialog
 
     private void LoadConferenceDomains(AgendaPreferences preferences)
     {
-        _preferTrueConf.Checked = preferences.PreferTrueConf;
+        Select(_preferTrueConf, preferences.PreferTrueConf);
+        Select(_preferJitsi, preferences.PreferJitsi);
         _trueConfServer.Text = preferences.TrueConfServer;
         _trueConfShortLinks.Checked = preferences.TrueConfShortLinks;
         UpdateTrueConfControls();
@@ -183,13 +220,13 @@ internal sealed partial class AgendaSettingsDialog
 
     private void UpdateTrueConfControls()
     {
-        _trueConfServer.Enabled = _preferTrueConf.Checked;
-        _trueConfShortLinks.Enabled = _preferTrueConf.Checked;
+        _trueConfServer.Enabled = (_preferTrueConf.SelectedItem is Option<bool> { Value: true });
+        _trueConfShortLinks.Enabled = (_preferTrueConf.SelectedItem is Option<bool> { Value: true });
     }
 
     private bool ValidateTrueConf()
     {
-        if (!_preferTrueConf.Checked || string.IsNullOrWhiteSpace(_trueConfServer.Text) ||
+        if (!(_preferTrueConf.SelectedItem is Option<bool> { Value: true }) || string.IsNullOrWhiteSpace(_trueConfServer.Text) ||
             ConferenceLaunch.NormalizeServer(_trueConfServer.Text).Length != 0)
             return true;
         _tabs.SelectedTab = _conferenceTab;
