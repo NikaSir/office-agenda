@@ -288,7 +288,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var operation = _outlook.ReadAsync(range.Start, range.End, _preferences.ConferenceDomains);
+            var operation = _outlook.ReadAsync(range.Start, range.End, _preferences.EffectiveConferenceDomains);
             if (await ShowOutlookDelayAsync(operation, "Outlook долго отвечает", readVersion) &&
                 readVersion == _calendarReadVersion)
             {
@@ -769,13 +769,17 @@ public partial class MainWindow : Window
 
     private void ApplySettings(AgendaPreferences preferences)
     {
-        bool conferenceDomainsChanged = !_preferences.ConferenceDomains.SequenceEqual(
+        bool conferenceDomainsChanged = !_preferences.EffectiveConferenceDomains.SequenceEqual(
+            preferences.EffectiveConferenceDomains, StringComparer.OrdinalIgnoreCase);
+        bool manualDomainsChanged = !_preferences.ConferenceDomains.SequenceEqual(
             preferences.ConferenceDomains, StringComparer.OrdinalIgnoreCase);
+        bool serversChanged = !_preferences.ConfiguredTrueConfServers.SequenceEqual(preferences.ConfiguredTrueConfServers);
         bool remindersChanged = preferences.Reminders != _preferences.Reminders;
         bool reminderHorizonChanged = preferences.Reminders.FirstMinutes != _preferences.Reminders.FirstMinutes;
-        if (!conferenceDomainsChanged && (preferences with
+        if (!conferenceDomainsChanged && !manualDomainsChanged && !serversChanged && (preferences with
         {
             ConferenceDomains = _preferences.ConferenceDomains,
+            TrueConfServers = _preferences.TrueConfServers,
             SettingsWidth = _preferences.SettingsWidth,
             SettingsHeight = _preferences.SettingsHeight,
             SettingsLocation = _preferences.SettingsLocation
@@ -797,6 +801,7 @@ public partial class MainWindow : Window
         _preferences.PreferJitsi = preferences.PreferJitsi;
         _preferences.TrueConfServer = preferences.TrueConfServer;
         _preferences.TrueConfShortLinks = preferences.TrueConfShortLinks;
+        _preferences.TrueConfServers = preferences.ConfiguredTrueConfServers;
         _preferences.Reminders = preferences.Reminders;
         if (_preferences.Width != preferences.Width || _preferences.Height != preferences.Height)
         {
@@ -819,7 +824,7 @@ public partial class MainWindow : Window
         {
             _calendarReadVersion++;
             _readIsSlow = false;
-            _snapshot = _snapshot?.RestrictConferenceLinks(preferences.ConferenceDomains);
+            _snapshot = _snapshot?.RestrictConferenceLinks(preferences.EffectiveConferenceDomains);
             UpdateVisibleDays();
             _ = RefreshAsync(manual: true);
         }

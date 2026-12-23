@@ -35,7 +35,8 @@ internal static class Program
         {
             ViewMode = AgendaViewMode.WorkHours,
             ColorMode = colorMode,
-            SettingsHeight = compact ? 380 : 0,
+            SettingsHeight = compact ? 380 : tab == "conference-launch" ? 560 : 0,
+            TrueConfServers = tab == "conference-launch" ? [new("first.example.org", "Организация А", true), new("second.example.org", "Организация Б", false)] : null,
             BackgroundOpacity = 0.8,
             Mode = DockMode.AutoHide,
             MonitorDeviceName = "preview-screen"

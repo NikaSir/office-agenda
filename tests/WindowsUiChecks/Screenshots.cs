@@ -285,7 +285,7 @@ internal static partial class Program
         var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
         var launch = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Запуск ВКС");
         var launchControls = DescendantControls(launch).ToArray();
-        Check(!controls.OfType<Forms.ComboBox>().Any() && !launchControls.OfType<Forms.ListBox>().Any(),
+        Check(!controls.OfType<Forms.ComboBox>().Any() && !launchControls.OfType<Forms.ListBox>().Any(control => control.AccessibleName == "Домены ВКС"),
             "Conference links and launch policy have separate controls");
         input.Text = "draft.example.org";
         tabs.SelectedTab = launch;
@@ -294,7 +294,7 @@ internal static partial class Program
         var server = launchControls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
         Check(prefer.Visible && server.Visible && server.Enabled, "TrueConf launch controls are visible on the conference tab");
         prefer.SelectedIndex = 1;
-        Check(!server.Enabled, "Disabling native launch disables the server field");
+        Check(server.Enabled, "Browser mode still permits managing recognized server domains");
         prefer.SelectedIndex = 0;
         Check(server.Enabled && jitsi.Visible && jitsi.SelectedIndex == 0, "Jitsi defaults to automatic and TrueConf server is enabled again");
         jitsi.SelectedIndex = 1;
@@ -315,6 +315,35 @@ internal static partial class Program
             "Resetting link settings preserves launch mode");
         jitsi.SelectedIndex = 0;
         input.Clear();
+        tabs.SelectedTab = launch;
+        var endpointList = launchControls.OfType<Forms.ListBox>().Single(control => control.AccessibleName == "Серверы TrueConf");
+        var org = launchControls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Организация TrueConf");
+        var shortLinks = launchControls.OfType<Forms.CheckBox>().Single(control => control.Text.StartsWith("Короткие ссылки"));
+        var apply = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
+        var newServer = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Новая запись");
+        var deleteServer = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Удалить");
+        org.Text = "Организация A"; server.Text = "first.example.org"; shortLinks.Checked = true;
+        apply.PerformClick();
+        newServer.PerformClick();
+        org.Text = "Организация B"; server.Text = "second.example.org";
+        apply.PerformClick();
+        Check(endpointList.Items.Count == 2 && !shortLinks.Checked, "Two organizations maintain independent server entries and short-link settings");
+        endpointList.SelectedIndex = 0;
+        Check(server.Text == "first.example.org" && org.Text == "Организация A" && shortLinks.Checked, "Selected server restores organization and policy");
+        endpointList.SelectedIndex = 1;
+        Check(server.Text == "second.example.org" && org.Text == "Организация B" && !shortLinks.Checked, "Second server does not inherit the first policy");
+        server.Text = "first.example.org";
+        apply.PerformClick();
+        Check(endpointList.Items.Count == 2 && endpointList.SelectedIndex == 1, "Duplicate domain cannot replace another server");
+        server.Text = "second.example.org";
+        org.Text = "Организация C";
+        apply.PerformClick();
+        Check(endpointList.Items[1]!.ToString()!.Contains("Организация C"), "Editing updates only the selected organization");
+        deleteServer.PerformClick();
+        Check(endpointList.Items.Count == 1 && endpointList.Items[0]!.ToString()!.Contains("first.example.org"), "Removing one organization leaves the other server intact");
+        deleteServer.PerformClick();
+        Check(endpointList.Items.Count == 0, "All servers can be explicitly removed");
+        tabs.SelectedTab = page;
 
         var viewport = controls.OfType<Forms.Panel>().Single(panel => panel.AutoScroll);
         viewport.ScrollControlIntoView(input);

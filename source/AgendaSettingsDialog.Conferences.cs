@@ -41,7 +41,14 @@ internal sealed partial class AgendaSettingsDialog
     };
     private readonly SettingsChoice _preferTrueConf = Choice(("Автоматически", true), ("Браузер", false));
     private readonly SettingsChoice _preferJitsi = Choice(("Автоматически", true), ("Браузер", false));
-    private readonly Forms.TextBox _trueConfServer = new() { AccessibleName = "Сервер TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0) };
+    private readonly Forms.TextBox _trueConfServer = new() { AccessibleName = "Сервер TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0), MaxLength = 253 };
+    private readonly Forms.TextBox _trueConfOrganization = new() { AccessibleName = "Организация TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(8, 0, 0, 0), MaxLength = 200 };
+    private readonly Forms.ListBox _trueConfServers = new() { AccessibleName = "Серверы TrueConf", Dock = Forms.DockStyle.Fill, BorderStyle = Forms.BorderStyle.FixedSingle, HorizontalScrollbar = true, IntegralHeight = false, MinimumSize = new Size(0, 83) };
+    private readonly SettingsButton _newTrueConf = new("Новая запись", SettingsButtonKind.Neutral, 0);
+    private readonly SettingsButton _applyTrueConf = new("Добавить", SettingsButtonKind.Neutral, 0);
+    private readonly SettingsButton _removeTrueConf = new("Удалить", SettingsButtonKind.Neutral, 0);
+    private int _serverIndex = -1;
+    private bool _serverUpdating;
     private readonly Forms.CheckBox _trueConfShortLinks = new() { Text = "Короткие ссылки /ID (если ID совпадает)", AutoSize = true, Margin = new Forms.Padding(0, 2, 0, 0) };
 
     private readonly SettingsButton _addConference = new("Добавить", SettingsButtonKind.Neutral, 94);
@@ -103,7 +110,7 @@ internal sealed partial class AgendaSettingsDialog
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
         content.Controls.Add(new Forms.Label
         {
-            Text = "Календарь ищет ссылки на эти домены в описании встречи.",
+            Text = "Календарь ищет ссылки на эти домены в описании встречи.\nСерверы из вкладки «Запуск ВКС» тоже учитываются.",
             AutoSize = true,
             Dock = Forms.DockStyle.Top,
             Margin = new Forms.Padding(0, 0, 0, 10)
@@ -140,18 +147,19 @@ internal sealed partial class AgendaSettingsDialog
     {
         var content = new Forms.TableLayoutPanel
         {
-            ColumnCount = 1, RowCount = 6, MinimumSize = new Size(0, 300),
+            ColumnCount = 1, RowCount = 8, MinimumSize = new Size(0, 430),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
         content.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        for (int i = 0; i < 5; i++)
-            content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
-        var serverRow = new Forms.TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = Forms.DockStyle.Top, AutoSize = true, Margin = Forms.Padding.Empty };
-        serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
-        serverRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        serverRow.Controls.Add(new Forms.Label { Text = "Сервер TrueConf", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, 0);
-        serverRow.Controls.Add(_trueConfServer, 1, 0);
+        for (int i = 0; i < 8; i++)
+            content.RowStyles.Add(new Forms.RowStyle(i == 3 ? Forms.SizeType.Percent : Forms.SizeType.AutoSize, i == 3 ? 100 : 0));
+        var serverEditor = new Forms.TableLayoutPanel { ColumnCount = 2, RowCount = 2, Dock = Forms.DockStyle.Top, AutoSize = true, Margin = new Forms.Padding(0, 6, 0, 0) };
+        serverEditor.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
+        serverEditor.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        serverEditor.Controls.Add(new Forms.Label { Text = "Организация", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, 0);
+        serverEditor.Controls.Add(_trueConfOrganization, 1, 0);
+        serverEditor.Controls.Add(new Forms.Label { Text = "Домен сервера", AutoSize = true, Anchor = Forms.AnchorStyles.Left }, 0, 1);
+        serverEditor.Controls.Add(_trueConfServer, 1, 1);
         // Keep the editable domain list separate from the provider launch policy.
         var providers = new Forms.TableLayoutPanel
         {
@@ -177,21 +185,52 @@ internal sealed partial class AgendaSettingsDialog
         }
         AddProvider(0, "TrueConf", _preferTrueConf, MainWindow.HasConferenceHandler("trueconf") ? "Протокол найден" : "Нет протокола");
         AddProvider(1, "Jitsi Meet", _preferJitsi, MainWindow.HasConferenceHandler("jitsi-meet") ? "Протокол найден" : "Нет протокола");
-        AddProvider(2, "МТС Линк / Webinar", null, "Страница сервиса");
-        AddProvider(3, "Яндекс Телемост", null, "Страница сервиса");
-        AddProvider(4, "Google Meet", null, "Веб-приложение");
-        AddProvider(5, "iMind", null, "");
         content.Controls.Add(providers, 0, 0);
-        content.Controls.Add(serverRow, 0, 1);
-        content.Controls.Add(_trueConfShortLinks, 0, 2);
         content.Controls.Add(new Forms.Label
         {
+            Text = "Браузер: МТС Линк / Webinar, Яндекс Телемост,\nGoogle Meet, iMind.",
+            AutoSize = true, Margin = new Forms.Padding(0, 3, 0, 0)
+        }, 0, 1);
+        content.Controls.Add(new Forms.Label
+        {
+            Text = "Серверы TrueConf", Font = _headingFont, AutoSize = true,
+            Margin = new Forms.Padding(0, 12, 0, 4)
+        }, 0, 2);
+        content.Controls.Add(_trueConfServers, 0, 3);
+        content.Controls.Add(serverEditor, 0, 4);
+        content.Controls.Add(_trueConfShortLinks, 0, 5);
+        var commands = new Forms.FlowLayoutPanel
+        {
+            Dock = Forms.DockStyle.Top, AutoSize = true, WrapContents = false,
+            Margin = new Forms.Padding(0, 4, 0, 0)
+        };
+        commands.Controls.AddRange([_newTrueConf, _applyTrueConf, _removeTrueConf]);
+        content.Controls.Add(commands, 0, 6);
+        var footer = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Top, AutoSize = true,
+            FlowDirection = Forms.FlowDirection.TopDown, WrapContents = false, Margin = Forms.Padding.Empty };
+        footer.Controls.Add(_trueConfError);
+        footer.Controls.Add(new Forms.Label
+        {
             Text = "Если клиент недоступен, открывается исходная ссылка.",
-            AutoSize = true, Margin = new Forms.Padding(0, 6, 0, 0)
-        }, 0, 4);
-        content.Controls.Add(_trueConfError, 0, 3);
-        _preferTrueConf.SelectedIndexChanged += (_, _) => { UpdateTrueConfControls(); SetTrueConfError(null); };
-        _trueConfServer.TextChanged += (_, _) => SetTrueConfError(null);
+            AutoSize = true, Margin = new Forms.Padding(0, 3, 0, 0)
+        });
+        content.Controls.Add(footer, 0, 7);
+        _trueConfServers.SelectedIndexChanged += (_, _) =>
+        {
+            if (_serverUpdating) return;
+            int next = _trueConfServers.SelectedIndex;
+            if (next == _serverIndex) return;
+            if (ApplyTrueConfDraft())
+                SelectTrueConfServer(next);
+            else
+                SetTrueConfSelection(_serverIndex);
+        };
+        _newTrueConf.Click += (_, _) => { if (ApplyTrueConfDraft()) { SelectTrueConfServer(-1); _trueConfOrganization.Select(); } };
+        _applyTrueConf.Click += (_, _) => ApplyTrueConfDraft();
+        _removeTrueConf.Click += (_, _) => RemoveTrueConfServer();
+        _trueConfOrganization.TextChanged += (_, _) => ServerEditorChanged();
+        _trueConfServer.TextChanged += (_, _) => ServerEditorChanged();
+        _trueConfShortLinks.CheckedChanged += (_, _) => ServerEditorChanged();
 
         return ConferencePage("Запуск ВКС", content);
     }
@@ -223,11 +262,17 @@ internal sealed partial class AgendaSettingsDialog
 
     protected override bool ProcessDialogKey(Forms.Keys keyData)
     {
-        if (keyData != Forms.Keys.Enter || !_conferenceInput.Focused)
-            return base.ProcessDialogKey(keyData);
-
-        TryAddConferenceDomain();
-        return true;
+        if (keyData == Forms.Keys.Enter && _conferenceInput.Focused)
+        {
+            TryAddConferenceDomain();
+            return true;
+        }
+        if (keyData == Forms.Keys.Enter && (_trueConfOrganization.Focused || _trueConfServer.Focused))
+        {
+            ApplyTrueConfDraft();
+            return true;
+        }
+        return base.ProcessDialogKey(keyData);
     }
 
     private void LoadConferenceDomains(AgendaPreferences preferences)
@@ -253,10 +298,97 @@ internal sealed partial class AgendaSettingsDialog
     {
         Select(_preferTrueConf, preferences.PreferTrueConf);
         Select(_preferJitsi, preferences.PreferJitsi);
-        _trueConfServer.Text = preferences.TrueConfServer;
-        _trueConfShortLinks.Checked = preferences.TrueConfShortLinks;
-        UpdateTrueConfControls();
+        _serverUpdating = true;
+        try
+        {
+            _trueConfServers.Items.Clear();
+            _trueConfServers.Items.AddRange(preferences.ConfiguredTrueConfServers);
+        }
+        finally { _serverUpdating = false; }
+        SelectTrueConfServer(_trueConfServers.Items.Count > 0 ? 0 : -1);
+    }
+
+    private TrueConfEndpoint[] ReadTrueConfServers() => _trueConfServers.Items.Cast<TrueConfEndpoint>().ToArray();
+
+    private void SetTrueConfSelection(int index)
+    {
+        _serverUpdating = true;
+        try { _trueConfServers.SelectedIndex = index; }
+        finally { _serverUpdating = false; }
+    }
+
+    private void SelectTrueConfServer(int index)
+    {
+        _serverUpdating = true;
+        try
+        {
+            _serverIndex = index;
+            _trueConfServers.SelectedIndex = index;
+            var server = index >= 0 ? (TrueConfEndpoint)_trueConfServers.Items[index] : null;
+            _trueConfOrganization.Text = server?.Organization ?? "";
+            _trueConfServer.Text = server?.Host ?? "";
+            _trueConfShortLinks.Checked = server?.ShortLinks ?? false;
+        }
+        finally { _serverUpdating = false; }
         SetTrueConfError(null);
+        UpdateServerButtons();
+    }
+
+    private void ServerEditorChanged()
+    {
+        if (_serverUpdating) return;
+        SetTrueConfError(null);
+        UpdateServerButtons();
+    }
+
+    private bool IsServerDraftEmpty => _serverIndex < 0 && string.IsNullOrWhiteSpace(_trueConfServer.Text) &&
+        string.IsNullOrWhiteSpace(_trueConfOrganization.Text) && !_trueConfShortLinks.Checked;
+
+    private void UpdateServerButtons()
+    {
+        _removeTrueConf.Enabled = _serverIndex >= 0;
+        _applyTrueConf.Text = _serverIndex >= 0 ? "Изменить" : "Добавить";
+        _applyTrueConf.Enabled = !IsServerDraftEmpty;
+        _newTrueConf.Enabled = _serverIndex >= 0 || !IsServerDraftEmpty;
+    }
+
+    private bool ApplyTrueConfDraft()
+    {
+        if (IsServerDraftEmpty) return true;
+        string host = ConferenceLaunch.NormalizeServer(_trueConfServer.Text);
+        if (host.Length == 0)
+        {
+            SetTrueConfError("Введите домен сервера без https:// и пути.");
+            return false;
+        }
+        var entries = ReadTrueConfServers();
+        if (entries.Where((_, index) => index != _serverIndex).Any(server =>
+            string.Equals(server.Host, host, StringComparison.OrdinalIgnoreCase)))
+        {
+            SetTrueConfError("Сервер с таким доменом уже добавлен.");
+            return false;
+        }
+        var updated = new TrueConfEndpoint(host, _trueConfOrganization.Text.Trim(), _trueConfShortLinks.Checked);
+        int index = _serverIndex;
+        _serverUpdating = true;
+        try
+        {
+            if (index >= 0) _trueConfServers.Items[index] = updated;
+            else index = _trueConfServers.Items.Add(updated);
+        }
+        finally { _serverUpdating = false; }
+        SelectTrueConfServer(index);
+        return true;
+    }
+
+    private void RemoveTrueConfServer()
+    {
+        if (_serverIndex < 0) return;
+        int index = _serverIndex;
+        _serverUpdating = true;
+        try { _trueConfServers.Items.RemoveAt(index); }
+        finally { _serverUpdating = false; }
+        SelectTrueConfServer(Math.Min(index, _trueConfServers.Items.Count - 1));
     }
 
     private void SetTrueConfError(string? error)
@@ -267,24 +399,11 @@ internal sealed partial class AgendaSettingsDialog
         if (error is not null)
         {
             _tabs.SelectedTab = _conferenceLaunchTab;
+            if (_trueConfError.Parent is { } parent && parent.Parent?.Parent is Forms.Panel viewport)
+                viewport.ScrollControlIntoView(_trueConfError);
             _trueConfServer.Select();
             _trueConfServer.SelectAll();
         }
-    }
-
-    private void UpdateTrueConfControls()
-    {
-        _trueConfServer.Enabled = (_preferTrueConf.SelectedItem is Option<bool> { Value: true });
-        _trueConfShortLinks.Enabled = (_preferTrueConf.SelectedItem is Option<bool> { Value: true });
-    }
-
-    private bool ValidateTrueConf()
-    {
-        if (!(_preferTrueConf.SelectedItem is Option<bool> { Value: true }) || string.IsNullOrWhiteSpace(_trueConfServer.Text) ||
-            ConferenceLaunch.NormalizeServer(_trueConfServer.Text).Length != 0)
-            return true;
-        SetTrueConfError("Введите имя сервера TrueConf без https:// и пути.");
-        return false;
     }
 
     private bool TryAddConferenceDomain()

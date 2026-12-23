@@ -1,3 +1,7 @@
+# 0.1.1-beta010
+
+- Multiple TrueConf organizations and exact server domains, independent short-link permissions; legacy migration, automatic domain discovery, browser fallback and local configuration only.
+
 # 0.1.1-beta009
 
 - Separate conference domain list and application/browser launch settings into two tabs; independent resets and validation, unchanged persisted settings and launch policy.

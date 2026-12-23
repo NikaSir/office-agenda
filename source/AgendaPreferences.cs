@@ -57,6 +57,17 @@ internal sealed record AgendaPreferences
     public bool PreferJitsi { get; set; } = true;
     public string TrueConfServer { get; set; } = "";
     public bool TrueConfShortLinks { get; set; }
+    // Null represents the old scalar format; an empty array never resurrects a removed endpoint.
+    public TrueConfEndpoint[]? TrueConfServers { get; set; }
+    [JsonIgnore]
+    internal TrueConfEndpoint[] ConfiguredTrueConfServers =>
+        ConferenceLaunch.NormalizeServers(TrueConfServers, TrueConfServer, TrueConfShortLinks);
+    [JsonIgnore]
+    internal string[] EffectiveConferenceDomains =>
+        OutlookAgenda.ConferenceDomains.NormalizeAll(ConferenceDomains)
+            .Concat(ConfiguredTrueConfServers.Select(server => server.Host))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
     public string[] ConferenceDomains { get; set; } = OutlookAgenda.ConferenceDomains.CreateDefaults();
 
     public static AgendaPreferences Load() => Load(PreferencesPath, LegacyPreferencesPath);
@@ -93,6 +104,7 @@ internal sealed record AgendaPreferences
                 Reminders = preferences.Reminders.Normalize(),
                 ConferenceDomains = OutlookAgenda.ConferenceDomains.NormalizeAll(preferences.ConferenceDomains),
                 TrueConfServer = ConferenceLaunch.NormalizeServer(preferences.TrueConfServer),
+                TrueConfServers = preferences.ConfiguredTrueConfServers,
                 MonitorDeviceName = string.IsNullOrWhiteSpace(preferences.MonitorDeviceName)
                     ? null : preferences.MonitorDeviceName
             };

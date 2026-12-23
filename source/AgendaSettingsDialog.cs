@@ -204,6 +204,8 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         get
         {
             var workHours = ReadWorkHours();
+            var servers = ReadTrueConfServers();
+            var firstServer = servers.FirstOrDefault();
             return _draft with
             {
                 Side = Selected<DockSide>(_side),
@@ -224,8 +226,9 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
                 ConferenceDomains = _conferenceList.Items.Cast<string>().ToArray(),
                 PreferTrueConf = Selected<bool>(_preferTrueConf),
                 PreferJitsi = Selected<bool>(_preferJitsi),
-                TrueConfServer = ConferenceLaunch.NormalizeServer(_trueConfServer.Text),
-                TrueConfShortLinks = _trueConfShortLinks.Checked
+                TrueConfServers = servers,
+                TrueConfServer = firstServer?.Host ?? "",
+                TrueConfShortLinks = firstServer?.ShortLinks ?? false
             };
         }
     }
@@ -286,7 +289,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             return;
         }
 
-        if (ValidateReminders() && TryAddConferenceDomain() && ValidateTrueConf())
+        if (ValidateReminders() && TryAddConferenceDomain() && ApplyTrueConfDraft())
             DialogResult = Forms.DialogResult.OK;
     }
 

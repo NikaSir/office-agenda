@@ -4,6 +4,13 @@ namespace OutlookAgenda;
 
 // Only documented TrueConf call identifiers and an explicitly configured server.
 // Never trust a protocol, executable path or command arguments from a calendar item.
+internal sealed record TrueConfEndpoint(string Host, string Organization, bool ShortLinks)
+{
+    public override string ToString() =>
+        (string.IsNullOrWhiteSpace(Organization) ? Host : Organization + " · " + Host) +
+        (ShortLinks ? " · /ID" : "");
+}
+
 internal static class ConferenceLaunch
 {
     internal static string NormalizeServer(string? value)
@@ -13,20 +20,42 @@ internal static class ConferenceLaunch
             Uri.CheckHostName(host) == UriHostNameType.Dns && host.Contains('.') ? host : "";
     }
 
+    internal static TrueConfEndpoint[] NormalizeServers(IEnumerable<TrueConfEndpoint?>? servers, string? legacyHost, bool legacyShortLinks)
+    {
+        if (servers is null)
+        {
+            string host = NormalizeServer(legacyHost);
+            return host.Length == 0 ? [] : [new TrueConfEndpoint(host, "", legacyShortLinks)];
+        }
+        // A deliberately empty list is authoritative, even if an old scalar remains.
+        var result = new List<TrueConfEndpoint>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var server in servers)
+        {
+            if (server is null) continue;
+            string host = NormalizeServer(server.Host);
+            if (host.Length == 0 || !seen.Add(host)) continue;
+            result.Add(new TrueConfEndpoint(host, (server.Organization ?? "").Trim(), server.ShortLinks));
+        }
+        return result.ToArray();
+    }
+
     internal static string? TrueConfTarget(Uri address, AgendaPreferences preferences)
     {
         if (!preferences.PreferTrueConf || !address.IsAbsoluteUri)
             return null;
-        string host = NormalizeServer(preferences.TrueConfServer);
-        if (host.Length == 0 || !string.Equals(address.IdnHost, host, StringComparison.OrdinalIgnoreCase) ||
+        var server = preferences.ConfiguredTrueConfServers.FirstOrDefault(candidate =>
+            string.Equals(address.IdnHost, candidate.Host, StringComparison.OrdinalIgnoreCase));
+        if (server is null ||
             address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp ||
             !address.IsDefaultPort || address.UserInfo.Length != 0 ||
             address.Query.Length != 0 || address.Fragment.Length != 0)
             return null;
+        string host = server.Host;
         // Parse the original URL to avoid silently discarding encoded or normalized path components.
         var match = Regex.Match(address.OriginalString, @"\Ahttps?://" + Regex.Escape(host) +
             @"/c/([a-z0-9]{1,128})/?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (!match.Success && preferences.TrueConfShortLinks)
+        if (!match.Success && server.ShortLinks)
             match = Regex.Match(address.OriginalString, @"\Ahttps?://" + Regex.Escape(host) +
                 @"/([0-9]{1,32})/?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (!match.Success)
@@ -55,7 +84,9 @@ internal static class ConferenceLaunch
     }
 
     internal static string? NativeTarget(Uri address, AgendaPreferences preferences) =>
-        TrueConfTarget(address, preferences) ?? JitsiTarget(address, preferences);
+        address.IsAbsoluteUri && preferences.ConfiguredTrueConfServers.Any(server =>
+            string.Equals(address.IdnHost, server.Host, StringComparison.OrdinalIgnoreCase))
+            ? TrueConfTarget(address, preferences) : JitsiTarget(address, preferences);
 
     internal static bool Open(Uri address, AgendaPreferences preferences, Func<string, bool> shellOpen)
     {
