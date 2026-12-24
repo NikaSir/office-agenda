@@ -10,6 +10,21 @@ internal sealed record MeetingCardActions(
     Action<bool> SetMenuOpen)
 {
     internal bool Dark { get; init; }
+    internal Func<Uri, string>? ConferenceLabel { get; init; }
+    internal string LinkLabel(Uri address) => ConferenceLabel?.Invoke(address) ?? "Открыть ВКС";
+
+    internal void RefreshConferenceMenu(ContextMenu? menu, Uri? link)
+    {
+        if (menu is null || menu.Items.Count < 3 || menu.Items[2] is not MenuItem video) return;
+        video.Header = MenuLabel(link);
+    }
+
+    private string MenuLabel(Uri? link)
+    {
+        if (link is null) return "Открыть ВКС";
+        string label = LinkLabel(link);
+        return label == "Открыть ВКС" ? $"{label} ({link.IdnHost})" : label;
+    }
     internal Action<Uri>? OpenBrowser { get; init; }
     internal Func<Uri, bool>? HasNativeTarget { get; init; }
 
@@ -29,7 +44,7 @@ internal sealed record MeetingCardActions(
         };
         var video = new MenuItem
         {
-            Header = link is null ? "Открыть ВКС" : $"Открыть ВКС ({link.IdnHost})",
+            Header = MenuLabel(link),
             IsEnabled = link is not null,
             ToolTip = link?.AbsoluteUri
         };

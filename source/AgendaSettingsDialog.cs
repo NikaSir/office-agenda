@@ -223,7 +223,8 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
                 WorkHours = workHours.IsValid ? workHours : _draft.WorkHours,
                 LunchBreak = ReadLunchBreak(),
                 Reminders = ReadReminders(),
-                ConferenceDomains = _conferenceList.Items.Cast<string>().ToArray(),
+                ConferenceDomains = ReadConferenceDomains(),
+                ConferenceOwners = ReadConferenceOwners(),
                 PreferTrueConf = Selected<bool>(_preferTrueConf),
                 PreferJitsi = Selected<bool>(_preferJitsi),
                 TrueConfServers = servers,
@@ -289,7 +290,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             return;
         }
 
-        if (ValidateReminders() && TryAddConferenceDomain() && ApplyTrueConfDraft())
+        if (ValidateReminders() && _conferenceList.EndEdit() && TryAddConferenceDomain() && ApplyTrueConfDraft())
             DialogResult = Forms.DialogResult.OK;
     }
 

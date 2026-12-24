@@ -196,6 +196,10 @@ internal static partial class Program
             (Action<Uri>)(link => openedLink = link),
             (Action<bool>)(_ => { }))!;
 
+        string? conferenceOwner = null;
+        actionsType.GetProperty("ConferenceLabel", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(actions,
+            (Func<Uri, string>)(address => address.IdnHost == "video.example.test" && conferenceOwner is not null
+                ? $"Открыть ВКС с {conferenceOwner}" : "Открыть ВКС"));
         var date = new DateTime(2026, 1, 13);
         var timeline = Activator.CreateInstance(timelineType, date, date.AddDays(-1), actions, workHours, lunchBreak,
             classicAppearance, false)!;
@@ -308,6 +312,11 @@ internal static partial class Program
             "Opening the short meeting's menu builds its commands and displays the conference domain");
         join.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, join));
         Check(openedLink?.AbsoluteUri == appointments[3].Location, "The conference menu command sends the correct URL");
+        conferenceOwner = "Example partner";
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(timeline, null);
+        Check(Equals(join.Header, "Открыть ВКС с Example partner"), "An existing short-card menu updates its owner");
+        conferenceOwner = null;
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(timeline, null);
 
         appointments[4] = appointments[4] with { Subject = "Updated meeting" };
         populate.Invoke(timeline, [appointments, ""]);
@@ -436,6 +445,17 @@ internal static partial class Program
         updateTime.Invoke(nikas, [date.AddHours(12)]);
         Check(linkText.Text == "Открыть ВКС" && activeLink.ReadLocalValue(TextElement.BackgroundProperty) == DependencyProperty.UnsetValue,
             "An ended meeting keeps the conference command and returns to a neutral appearance");
+
+        conferenceOwner = "Example partner";
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(nikas, null);
+        Check(linkText.Text == "Открыть ВКС с Example partner" &&
+            AutomationProperties.GetName(activeLink) == "Открыть ВКС с Example partner",
+            "The visible meeting action updates in place with an accessible owner label");
+        activeLink.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent, activeLink));
+        Check(openedLink?.AbsoluteUri == meetingUrl, "Changing the caption never changes the original URL");
+        conferenceOwner = null;
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(nikas, null);
+        Check(linkText.Text == "Открыть ВКС", "Clearing the owner restores the generic label");
 
         var fullDay = Activator.CreateInstance(timelineType, date, date, actions, workHours, lunchBreak,
             nikasAppearance, true)!;

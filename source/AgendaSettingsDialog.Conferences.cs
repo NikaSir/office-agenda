@@ -12,13 +12,23 @@ internal sealed partial class AgendaSettingsDialog
         BorderStyle = Forms.BorderStyle.FixedSingle,
         Margin = new Forms.Padding(0, 0, 8, 0)
     };
-    private readonly Forms.ListBox _conferenceList = new()
+    private readonly Forms.DataGridView _conferenceList = new()
     {
         AccessibleName = "Домены ВКС",
         BorderStyle = Forms.BorderStyle.FixedSingle,
-        Dock = Forms.DockStyle.Top,
-        HorizontalScrollbar = true,
-        IntegralHeight = true
+        Dock = Forms.DockStyle.Fill,
+        AutoGenerateColumns = false,
+        AllowUserToAddRows = false,
+        AllowUserToDeleteRows = false,
+        AllowUserToResizeRows = false,
+        RowHeadersVisible = false,
+        MultiSelect = false,
+        SelectionMode = Forms.DataGridViewSelectionMode.FullRowSelect,
+        AutoSizeColumnsMode = Forms.DataGridViewAutoSizeColumnsMode.Fill,
+        AutoSizeRowsMode = Forms.DataGridViewAutoSizeRowsMode.AllCells,
+        EditMode = Forms.DataGridViewEditMode.EditOnKeystrokeOrF2,
+        ColumnHeadersHeightSizeMode = Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+        EnableHeadersVisualStyles = false
     };
     private readonly Forms.Label _conferenceEmpty = new()
     {
@@ -56,6 +66,44 @@ internal sealed partial class AgendaSettingsDialog
 
     private Forms.TabPage MakeConferenceLinksTab()
     {
+        _conferenceList.Columns.Add(new Forms.DataGridViewTextBoxColumn
+        {
+            Name = "Domain", HeaderText = "Домен", ReadOnly = true, FillWeight = 55,
+            MinimumWidth = 80, SortMode = Forms.DataGridViewColumnSortMode.NotSortable
+        });
+        _conferenceList.Columns.Add(new Forms.DataGridViewTextBoxColumn
+        {
+            Name = "Owner", HeaderText = "Владелец ВКС", FillWeight = 45,
+            MinimumWidth = 90, MaxInputLength = 200, SortMode = Forms.DataGridViewColumnSortMode.NotSortable
+        });
+        _conferenceList.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex != 1) return;
+            var server = FindTrueConfOwner(ConferenceDomainAt(e.RowIndex));
+            if (server is not null)
+            {
+                e.Value = ConferenceDomains.NormalizeOwner(server.Organization);
+                e.FormattingApplied = true;
+            }
+        };
+        _conferenceList.EditingControlShowing += (_, e) =>
+        {
+            e.Control.BackColor = _palette?.Field ?? SystemColors.Window;
+            e.Control.ForeColor = _palette?.Text ?? SystemColors.WindowText;
+        };
+        _conferenceList.CellEndEdit += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex == 1)
+            {
+                var cell = _conferenceList.Rows[e.RowIndex].Cells[1];
+                cell.Value = ConferenceDomains.NormalizeOwner(cell.Value as string);
+            }
+        };
+        _conferenceList.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex == 1 && !_conferenceList.Rows[e.RowIndex].Cells[1].ReadOnly)
+                _conferenceList.BeginEdit(true);
+        };
         var editor = new Forms.TableLayoutPanel
         {
             ColumnCount = 2,
@@ -79,29 +127,28 @@ internal sealed partial class AgendaSettingsDialog
         };
         listArea.Controls.Add(_conferenceList);
         listArea.Controls.Add(_conferenceEmpty);
-        listArea.ClientSizeChanged += (_, _) => _conferenceList.Height = listArea.ClientSize.Height;
+
 
         var listRow = new Forms.TableLayoutPanel
         {
-            ColumnCount = 2,
-            RowCount = 1,
+            ColumnCount = 1, RowCount = 2,
             Dock = Forms.DockStyle.Fill,
             Margin = new Forms.Padding(0, 8, 0, 0)
         };
         listRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        listRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
         listRow.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
-        _removeConference.Margin = new Forms.Padding(8, 0, 0, 0);
-        _removeConference.Anchor = Forms.AnchorStyles.Top | Forms.AnchorStyles.Right;
+        listRow.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        _removeConference.Margin = new Forms.Padding(0, 6, 0, 0);
+        _removeConference.Anchor = Forms.AnchorStyles.Right;
         listRow.Controls.Add(listArea, 0, 0);
-        listRow.Controls.Add(_removeConference, 1, 0);
+        listRow.Controls.Add(_removeConference, 0, 1);
 
         var content = new Forms.TableLayoutPanel
         {
             ColumnCount = 1,
             RowCount = 5,
             Dock = Forms.DockStyle.Fill,
-            MinimumSize = new Size(0, 190),
+            MinimumSize = new Size(0, 260),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
         content.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
@@ -110,7 +157,7 @@ internal sealed partial class AgendaSettingsDialog
         content.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
         content.Controls.Add(new Forms.Label
         {
-            Text = "Календарь ищет ссылки на эти домены в описании встречи.\nСерверы из вкладки «Запуск ВКС» тоже учитываются.",
+            Text = "Календарь ищет ссылки на эти домены. Владелец — в подписи ВКС.\nДля серверов TrueConf название задаётся в «Запуск ВКС».",
             AutoSize = true,
             Dock = Forms.DockStyle.Top,
             Margin = new Forms.Padding(0, 0, 0, 10)
@@ -131,10 +178,10 @@ internal sealed partial class AgendaSettingsDialog
             _addConference.Enabled = !string.IsNullOrWhiteSpace(_conferenceInput.Text);
             SetConferenceError(null);
         };
-        _conferenceList.SelectedIndexChanged += (_, _) => UpdateConferenceList();
+        _conferenceList.SelectionChanged += (_, _) => _removeConference.Enabled = SelectedConferenceIndex >= 0;
         _conferenceList.KeyDown += (_, e) =>
         {
-            if (e.KeyCode != Forms.Keys.Delete)
+            if (e.KeyCode != Forms.Keys.Delete || _conferenceList.IsCurrentCellInEditMode)
                 return;
             e.SuppressKeyPress = true;
             RemoveConferenceDomain();
@@ -286,18 +333,46 @@ internal sealed partial class AgendaSettingsDialog
         _conferenceInput.Clear();
         _addConference.Enabled = false;
         SetConferenceError(null);
-        string[] domains = ConferenceDomains.NormalizeAll(preferences.ConferenceDomains);
-        _conferenceList.BeginUpdate();
-        try
-        {
-            _conferenceList.Items.Clear();
-            _conferenceList.Items.AddRange(domains);
-        }
-        finally
-        {
-            _conferenceList.EndUpdate();
-        }
+        _conferenceList.CancelEdit();
+        var owners = preferences.ConfiguredConferenceOwners.ToDictionary(entry => entry.Domain, entry => entry.Owner,
+            StringComparer.OrdinalIgnoreCase);
+        _conferenceList.Rows.Clear();
+        foreach (var domain in ConferenceDomains.NormalizeAll(preferences.ConferenceDomains))
+            _conferenceList.Rows.Add(domain, owners.GetValueOrDefault(domain, ""));
+        _conferenceList.CurrentCell = null;
+        _conferenceList.ClearSelection();
+        RefreshConferenceOwnerCells();
         UpdateConferenceList();
+    }
+
+    private string ConferenceDomainAt(int index) => (string)_conferenceList.Rows[index].Cells[0].Value!;
+    private int SelectedConferenceIndex => _conferenceList.SelectedRows.Count == 0 ? -1 : _conferenceList.SelectedRows[0].Index;
+    private string[] ReadConferenceDomains() => _conferenceList.Rows.Cast<Forms.DataGridViewRow>()
+        .Select(row => (string)row.Cells[0].Value!).ToArray();
+    private ConferenceOwner[] ReadConferenceOwners() => ConferenceDomains.NormalizeOwners(
+        _conferenceList.Rows.Cast<Forms.DataGridViewRow>()
+            .Select(row => new ConferenceOwner((string)row.Cells[0].Value!, row.Cells[1].Value as string ?? "")),
+        ReadConferenceDomains());
+
+    private TrueConfEndpoint? FindTrueConfOwner(string host) => ReadTrueConfServers().FirstOrDefault(server =>
+        string.Equals(server.Host, host, StringComparison.OrdinalIgnoreCase));
+
+    private void RefreshConferenceOwnerCells()
+    {
+        foreach (Forms.DataGridViewRow row in _conferenceList.Rows)
+        {
+            var server = FindTrueConfOwner((string)row.Cells[0].Value!);
+            row.Cells[1].ReadOnly = server is not null;
+            row.Cells[1].ToolTipText = server is null ? "" : "Организация задаётся во вкладке «Запуск ВКС».";
+        }
+        _conferenceList.Invalidate();
+    }
+
+    private void SelectConferenceRow(int index)
+    {
+        _conferenceList.ClearSelection();
+        _conferenceList.CurrentCell = index >= 0 ? _conferenceList.Rows[index].Cells[1] : null;
+        if (index >= 0) _conferenceList.Rows[index].Selected = true;
     }
 
     private void LoadConferenceLaunch(AgendaPreferences preferences)
@@ -312,6 +387,7 @@ internal sealed partial class AgendaSettingsDialog
         }
         finally { _serverUpdating = false; }
         SelectTrueConfServer(_trueConfServers.Items.Count > 0 ? 0 : -1);
+        RefreshConferenceOwnerCells();
     }
 
     private TrueConfEndpoint[] ReadTrueConfServers() => _trueConfServers.Items.Cast<TrueConfEndpoint>().ToArray();
@@ -384,6 +460,7 @@ internal sealed partial class AgendaSettingsDialog
         }
         finally { _serverUpdating = false; }
         SelectTrueConfServer(index);
+        RefreshConferenceOwnerCells();
         return true;
     }
 
@@ -395,6 +472,7 @@ internal sealed partial class AgendaSettingsDialog
         try { _trueConfServers.Items.RemoveAt(index); }
         finally { _serverUpdating = false; }
         SelectTrueConfServer(Math.Min(index, _trueConfServers.Items.Count - 1));
+        RefreshConferenceOwnerCells();
     }
 
     private void SetTrueConfError(string? error)
@@ -425,18 +503,19 @@ internal sealed partial class AgendaSettingsDialog
             return false;
         }
 
-        int existing = _conferenceList.FindStringExact(domain);
+        int existing = Array.FindIndex(ReadConferenceDomains(), item => string.Equals(item, domain, StringComparison.OrdinalIgnoreCase));
         if (existing >= 0)
         {
-            _conferenceList.SelectedIndex = existing;
+            SelectConferenceRow(existing);
             SetConferenceError("Этот домен уже в списке.");
             return false;
         }
 
-        int index = _conferenceList.Items.Add(domain);
+        int index = _conferenceList.Rows.Add(domain, "");
         _conferenceInput.Clear();
-        _conferenceList.SelectedIndex = index;
+        RefreshConferenceOwnerCells();
         UpdateConferenceList();
+        SelectConferenceRow(index);
         if (_tabs.SelectedTab == _conferenceLinksTab)
             _conferenceInput.Select();
         return true;
@@ -444,24 +523,25 @@ internal sealed partial class AgendaSettingsDialog
 
     private void RemoveConferenceDomain()
     {
-        int index = _conferenceList.SelectedIndex;
+        int index = SelectedConferenceIndex;
         if (index < 0)
             return;
 
-        _conferenceList.Items.RemoveAt(index);
-        _conferenceList.SelectedIndex = Math.Min(index, _conferenceList.Items.Count - 1);
+        _conferenceList.CancelEdit();
+        _conferenceList.Rows.RemoveAt(index);
+        SelectConferenceRow(Math.Min(index, _conferenceList.Rows.Count - 1));
         UpdateConferenceList();
         SetConferenceError(null);
-        if (_conferenceList.Items.Count == 0)
+        if (_conferenceList.Rows.Count == 0)
             _conferenceInput.Select();
     }
 
     private void UpdateConferenceList()
     {
-        bool hasDomains = _conferenceList.Items.Count != 0;
+        bool hasDomains = _conferenceList.Rows.Count != 0;
         _conferenceList.Visible = hasDomains;
         _conferenceEmpty.Visible = !hasDomains;
-        _removeConference.Enabled = _conferenceList.SelectedIndex >= 0;
+        _removeConference.Enabled = SelectedConferenceIndex >= 0;
     }
 
     private void SetConferenceError(string? error)

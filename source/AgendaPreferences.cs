@@ -69,6 +69,27 @@ internal sealed record AgendaPreferences
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     public string[] ConferenceDomains { get; set; } = OutlookAgenda.ConferenceDomains.CreateDefaults();
+    public ConferenceOwner[] ConferenceOwners { get; set; } = [];
+
+    [JsonIgnore]
+    internal ConferenceOwner[] ConfiguredConferenceOwners =>
+        OutlookAgenda.ConferenceDomains.NormalizeOwners(ConferenceOwners,
+            OutlookAgenda.ConferenceDomains.NormalizeAll(ConferenceDomains));
+
+    // The host is taken from the already validated meeting URL, never from display text.
+    internal string ConferenceLabel(Uri address)
+    {
+        const string generic = "Открыть ВКС";
+        var host = OutlookAgenda.ConferenceDomains.Normalize(address.IdnHost);
+        if (host is null) return generic;
+        var server = ConfiguredTrueConfServers.FirstOrDefault(entry =>
+            string.Equals(entry.Host, host, StringComparison.OrdinalIgnoreCase));
+        var owner = server is not null
+            ? OutlookAgenda.ConferenceDomains.NormalizeOwner(server.Organization)
+            : ConfiguredConferenceOwners.FirstOrDefault(entry =>
+                string.Equals(entry.Domain, host, StringComparison.OrdinalIgnoreCase))?.Owner;
+        return string.IsNullOrEmpty(owner) ? generic : $"{generic} с {owner}";
+    }
 
     public static AgendaPreferences Load() => Load(PreferencesPath, LegacyPreferencesPath);
 
@@ -103,6 +124,7 @@ internal sealed record AgendaPreferences
                 Height = Math.Clamp(preferences.Height, 280, 3000),
                 Reminders = preferences.Reminders.Normalize(),
                 ConferenceDomains = OutlookAgenda.ConferenceDomains.NormalizeAll(preferences.ConferenceDomains),
+                ConferenceOwners = preferences.ConfiguredConferenceOwners,
                 TrueConfServer = ConferenceLaunch.NormalizeServer(preferences.TrueConfServer),
                 TrueConfServers = preferences.ConfiguredTrueConfServers,
                 MonitorDeviceName = string.IsNullOrWhiteSpace(preferences.MonitorDeviceName)

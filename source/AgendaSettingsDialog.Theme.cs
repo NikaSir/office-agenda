@@ -61,6 +61,14 @@ internal sealed partial class AgendaSettingsDialog
             control.BackColor = _palette?.Field ?? Color.Empty;
             control.ForeColor = _palette?.Text ?? Color.Empty;
         }
+        _conferenceList.BackgroundColor = _palette?.Field ?? SystemColors.Window;
+        _conferenceList.GridColor = _palette?.Border ?? SystemColors.ControlDark;
+        _conferenceList.DefaultCellStyle.BackColor = _palette?.Field ?? SystemColors.Window;
+        _conferenceList.DefaultCellStyle.ForeColor = _palette?.Text ?? SystemColors.WindowText;
+        _conferenceList.DefaultCellStyle.SelectionBackColor = _palette?.Selection ?? SystemColors.Highlight;
+        _conferenceList.DefaultCellStyle.SelectionForeColor = _palette?.Text ?? SystemColors.HighlightText;
+        _conferenceList.ColumnHeadersDefaultCellStyle.BackColor = _palette?.Surface ?? SystemColors.Control;
+        _conferenceList.ColumnHeadersDefaultCellStyle.ForeColor = _palette?.Text ?? SystemColors.ControlText;
         if (changedDark)
             foreach (var control in _nativeThemedControls)
                 ApplyNativeFieldTheme(control, dark);

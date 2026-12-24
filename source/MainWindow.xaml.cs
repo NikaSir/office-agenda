@@ -601,7 +601,8 @@ public partial class MainWindow : Window
                 var actions = new MeetingCardActions(appointment => OpenAppointmentAsync(appointment),
                     appointment => OpenAppointmentAsync(appointment, openSeries: true),
                     OpenMeetingLink, _dock.SetMeetingMenuOpen) { Dark = _isDark,
-                        OpenBrowser = OpenMeetingInBrowser, HasNativeTarget = address => ConferenceLaunch.NativeTarget(address, _preferences) is not null };
+                        OpenBrowser = OpenMeetingInBrowser, ConferenceLabel = _preferences.ConferenceLabel,
+                        HasNativeTarget = address => ConferenceLaunch.NativeTarget(address, _preferences) is not null };
                 IAgendaDayView view = viewMode == AgendaViewMode.List
                     ? new AgendaDayView(date, range.Start, actions, appearance, dark: _isDark, highContrast: _highContrast)
                     : new AgendaTimelineView(date, range.Start, actions, workHours, lunchBreak, appearance,
@@ -774,11 +775,13 @@ public partial class MainWindow : Window
         bool manualDomainsChanged = !_preferences.ConferenceDomains.SequenceEqual(
             preferences.ConferenceDomains, StringComparer.OrdinalIgnoreCase);
         bool serversChanged = !_preferences.ConfiguredTrueConfServers.SequenceEqual(preferences.ConfiguredTrueConfServers);
+        bool ownersChanged = !_preferences.ConfiguredConferenceOwners.SequenceEqual(preferences.ConfiguredConferenceOwners);
         bool remindersChanged = preferences.Reminders != _preferences.Reminders;
         bool reminderHorizonChanged = preferences.Reminders.FirstMinutes != _preferences.Reminders.FirstMinutes;
-        if (!conferenceDomainsChanged && !manualDomainsChanged && !serversChanged && (preferences with
+        if (!conferenceDomainsChanged && !manualDomainsChanged && !serversChanged && !ownersChanged && (preferences with
         {
             ConferenceDomains = _preferences.ConferenceDomains,
+            ConferenceOwners = _preferences.ConferenceOwners,
             TrueConfServers = _preferences.TrueConfServers,
             SettingsWidth = _preferences.SettingsWidth,
             SettingsHeight = _preferences.SettingsHeight,
@@ -797,6 +800,7 @@ public partial class MainWindow : Window
         _preferences.Rows = preferences.Rows;
         _preferences.BackgroundOpacity = preferences.BackgroundOpacity;
         _preferences.ConferenceDomains = preferences.ConferenceDomains;
+        _preferences.ConferenceOwners = preferences.ConfiguredConferenceOwners;
         _preferences.PreferTrueConf = preferences.PreferTrueConf;
         _preferences.PreferJitsi = preferences.PreferJitsi;
         _preferences.TrueConfServer = preferences.TrueConfServer;
@@ -827,6 +831,12 @@ public partial class MainWindow : Window
             _snapshot = _snapshot?.RestrictConferenceLinks(preferences.EffectiveConferenceDomains);
             UpdateVisibleDays();
             _ = RefreshAsync(manual: true);
+        }
+        if (ownersChanged || serversChanged)
+        {
+            foreach (var panel in _days.Values) panel.View.RefreshConferenceLabels();
+            if (_reminderWindow is { } reminders)
+                foreach (var card in reminders.Cards) card.RefreshConferenceLabel();
         }
         if (remindersChanged)
         {

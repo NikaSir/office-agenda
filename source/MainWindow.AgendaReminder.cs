@@ -60,7 +60,7 @@ public partial class MainWindow
 
     private MeetingReminderWindow CreateMeetingReminderWindow(AgendaReminderPreferences preferences)
     {
-        var window = new MeetingReminderWindow(OpenMeetingLink);
+        var window = new MeetingReminderWindow(OpenMeetingLink) { ConferenceLabel = _preferences.ConferenceLabel };
         window.Closed += (_, _) => _reminderWindow = null;
         window.SetPlacement(preferences.MonitorDeviceName, preferences.Corner);
         _reminderWindow = window;

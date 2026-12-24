@@ -31,6 +31,7 @@ internal sealed class MeetingReminderCard : Border
         HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 6, 12, 6), MinHeight = 32
     };
     private Uri? _link;
+    internal Func<Uri, string>? ConferenceLabel { get; init; }
 
     internal MeetingReminderCard(CalendarAppointment appointment, bool dark, bool highContrast,
         Action<Uri> openLink)
@@ -46,6 +47,11 @@ internal sealed class MeetingReminderCard : Border
                 openLink(link);
         };
         ToolTipService.SetShowOnDisabled(_join, true);
+        _join.MaxWidth = 300;
+        var joinText = new FrameworkElementFactory(typeof(TextBlock));
+        joinText.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        joinText.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
+        _join.ContentTemplate = new DataTemplate { VisualTree = joinText };
 
         _caption.Margin = new Thickness(14, 9, 14, 9);
         _header.Child = _caption;
@@ -120,6 +126,16 @@ internal sealed class MeetingReminderCard : Border
         string joinHelp = _link?.IdnHost ?? "Ссылка на ВКС не указана";
         _join.ToolTip = joinHelp;
         AutomationProperties.SetHelpText(_join, joinHelp);
+        RefreshConferenceLabel();
+    }
+
+    internal void RefreshConferenceLabel()
+    {
+        string label = _link is null ? "Открыть ВКС" : ConferenceLabel?.Invoke(_link) ?? "Открыть ВКС";
+        _join.Content = label;
+        AutomationProperties.SetName(_join, label);
+        _join.ToolTip = _link is null ? "Ссылка на ВКС не указана" :
+            label == "Открыть ВКС" ? _link.IdnHost : $"{label}\n{_link.IdnHost}";
     }
 
     internal void UpdateCountdown(DateTime nowUtc)

@@ -1,5 +1,7 @@
 namespace OutlookAgenda;
 
+internal sealed record ConferenceOwner(string Domain, string Owner);
+
 internal static class ConferenceDomains
 {
 
@@ -24,6 +26,23 @@ internal static class ConferenceDomains
         return address is { HostNameType: UriHostNameType.Dns }
             ? address.IdnHost.TrimEnd('.').ToLowerInvariant()
             : null;
+    }
+
+    internal static string NormalizeOwner(string? value) =>
+        string.Join(" ", (value ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => new string(part.Where(character => !char.IsControl(character)).ToArray()))
+            .Where(part => part.Length > 0));
+
+    internal static ConferenceOwner[] NormalizeOwners(IEnumerable<ConferenceOwner?>? owners, IEnumerable<string> domains)
+    {
+        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var owner in owners ?? [])
+        {
+            if (owner is null || Normalize(owner.Domain) is not { } domain) continue;
+            var label = NormalizeOwner(owner.Owner);
+            if (label.Length != 0) labels.TryAdd(domain, label);
+        }
+        return domains.Where(labels.ContainsKey).Select(domain => new ConferenceOwner(domain, labels[domain])).ToArray();
     }
 
     internal static string[] NormalizeAll(IEnumerable<string?>? values) => values is null ? CreateDefaults()

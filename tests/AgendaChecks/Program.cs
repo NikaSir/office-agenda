@@ -305,6 +305,20 @@ Check("Configured servers extend discovery without altering manual domains",
     MeetingBodyLink.Find("Подключиться https://remote.example.org/c/123", multi.EffectiveConferenceDomains)?.IdnHost == "remote.example.org");
 Check("Removing an organization removes only its automatic domain",
     (multi with { TrueConfServers = [multi.TrueConfServers![0]] }).EffectiveConferenceDomains.SequenceEqual(["meet.google.com", "video.example.org"]));
+var aliases = multi with {
+    ConferenceDomains = ["meet.google.com", "video.example.org"],
+    ConferenceOwners = [new("MEET.GOOGLE.COM", "  Example   partner "), new("video.example.org", "Unused name")]
+};
+Check("Conference button uses an exact normalized owner, not a suffix or a URL path",
+    aliases.ConferenceLabel(new Uri("https://MEET.GOOGLE.COM/abc")) == "Открыть ВКС с Example partner" &&
+    aliases.ConferenceLabel(new Uri("https://meet.google.com.evil.example/abc")) == "Открыть ВКС" &&
+    aliases.ConferenceLabel(new Uri("https://sub.meet.google.com/abc")) == "Открыть ВКС");
+Check("TrueConf organization is the authoritative label regardless of launch mode",
+    (aliases with { PreferTrueConf = false }).ConferenceLabel(standardMeeting) == "Открыть ВКС с Org A" &&
+    aliases.ConferenceLabel(new Uri("https://remote.example.org/c/123")) == "Открыть ВКС с Org B");
+Check("Empty and unknown owners keep the generic button",
+    new AgendaPreferences().ConferenceLabel(standardMeeting) == "Открыть ВКС" &&
+    (aliases with { ConferenceDomains = [] }).ConferenceLabel(new Uri("https://meet.google.com/abc")) == "Открыть ВКС");
 var attempted = new List<string>();
 Check("Fallback for second organization preserves exact original link",
     ConferenceLaunch.Open(new Uri("https://remote.example.org/c/123"), multi,
@@ -467,6 +481,19 @@ void CheckSettings(string settings)
     customDomains.Save(settings);
     Check("A saved conference list retains custom entries and leaves removed starter domains absent",
         RestoredMatches(customDomains));
+    var namedDomains = customDomains with { ConferenceOwners =
+        [new("VIDEO.EXAMPLE.ORG", "  Example partner "), new("removed.example.org", "Removed"), new("tc.meetings.example", " ")] };
+    namedDomains.Save(settings);
+    var restoredOwners = AgendaPreferences.Load(settings);
+    Check("Owner labels round trip and stale or empty entries are removed",
+        restoredOwners.ConferenceDomains.SequenceEqual(customDomains.ConferenceDomains) &&
+        restoredOwners.ConferenceOwners.SequenceEqual([new ConferenceOwner("video.example.org", "Example partner")]));
+    File.WriteAllText(settings, "{\"ConferenceDomains\":[\"video.example.org\"]}");
+    var legacyDomains = AgendaPreferences.Load(settings);
+    Check("Legacy domain-only settings stay intact with no fabricated owners",
+        legacyDomains.ConferenceDomains.SequenceEqual(["video.example.org"]) &&
+        legacyDomains.ConferenceOwners.Length == 0 &&
+        legacyDomains.ConferenceLabel(new Uri("https://video.example.org/c/123")) == "Открыть ВКС");
     var emptiedDomains = preferences with { ConferenceDomains = [] };
     emptiedDomains.Save(settings);
     Check("An explicitly emptied conference domain list stays empty after saving and loading",
@@ -502,6 +529,7 @@ void CheckSettings(string settings)
         var restored = AgendaPreferences.Load(settings);
         return restored.ConferenceDomains.SequenceEqual(expected.ConferenceDomains) &&
             restored.ConfiguredTrueConfServers.SequenceEqual(expected.ConfiguredTrueConfServers) &&
-            restored with { ConferenceDomains = expected.ConferenceDomains, TrueConfServers = expected.TrueConfServers } == expected;
+            restored.ConfiguredConferenceOwners.SequenceEqual(expected.ConfiguredConferenceOwners) &&
+            restored with { ConferenceDomains = expected.ConferenceDomains, TrueConfServers = expected.TrueConfServers, ConferenceOwners = expected.ConferenceOwners } == expected;
     }
 }

@@ -272,20 +272,23 @@ internal static partial class Program
     private static void CheckConferenceSettings(Forms.TabPage page)
     {
         var controls = DescendantControls(page).ToArray();
-        var list = controls.OfType<Forms.ListBox>().Single(control => control.AccessibleName == "Домены ВКС");
+        var list = controls.OfType<Forms.DataGridView>().Single(control => control.AccessibleName == "Домены ВКС");
         var input = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Домен или ссылка ВКС");
         var add = controls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
         var remove = controls.OfType<Forms.Button>().Single(button => button.Text == "Удалить выбранный");
-        Check(list.Visible && list.Height >= list.ItemHeight * 4 && list.Items.Count == 6 &&
-            list.Items.Contains("meet.google.com") && list.Items.Contains("meet.jit.si"),
-            "The conference tab shows six generic default domains " +
-            $"(visible={list.Visible}, height={list.Height}, item height={list.ItemHeight}, count={list.Items.Count})");
+        string[] Domains() => list.Rows.Cast<Forms.DataGridViewRow>().Select(row => (string)row.Cells[0].Value!).ToArray();
+        Check(list.Visible && list.Height >= list.ColumnHeadersHeight + list.RowTemplate.Height * 3 && list.Rows.Count == 6 &&
+            Domains().Contains("meet.google.com") && Domains().Contains("meet.jit.si") &&
+            list.Columns[0].ReadOnly && list.Columns[1].HeaderText == "Владелец ВКС" && !list.Columns[1].ReadOnly,
+            "The conference table shows all six default domains and an editable owner column");
+        list.CurrentCell = null;
+        list.ClearSelection();
         Check(!add.Enabled && !remove.Enabled, "Conference actions are unavailable until there is text or a selection");
         var settings = page.FindForm()!;
         var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
         var launch = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Запуск ВКС");
         var launchControls = DescendantControls(launch).ToArray();
-        Check(!controls.OfType<Forms.ComboBox>().Any() && !launchControls.OfType<Forms.ListBox>().Any(control => control.AccessibleName == "Домены ВКС"),
+        Check(!controls.OfType<Forms.ComboBox>().Any() && !launchControls.OfType<Forms.DataGridView>().Any(control => control.AccessibleName == "Домены ВКС"),
             "Conference links and launch policy have separate controls");
         input.Text = "draft.example.org";
         tabs.SelectedTab = launch;
@@ -380,11 +383,26 @@ internal static partial class Program
 
         input.Text = "https://Video.Example.org:443/rooms/123";
         add.PerformClick();
-        Check(list.Items.Count == 7 && Equals(list.SelectedItem, "video.example.org"),
+        Check(list.Rows.Count == 7 && Equals(list.CurrentRow?.Cells[0].Value, "video.example.org"),
             "Adding a meeting URL selects only its normalized domain");
+        list.CurrentCell = list.Rows[6].Cells[1];
+        list.Select();
+        Check(list.BeginEdit(true), "The owner cell supports keyboard editing");
+        ((Forms.TextBox)list.EditingControl!).Text = "Example partner";
+        Check(list.EndEdit(), "Owner editing commits to the dialog draft");
+        tabs.SelectedTab = launch;
+        tabs.SelectedTab = page;
+        Check(Equals(list.Rows[6].Cells[1].Value, "Example partner"), "The owner draft survives tab switching");
+        var namedDraft = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+        Array owners = (Array)namedDraft.GetType().GetProperty("ConferenceOwners")!.GetValue(namedDraft)!;
+        Check(owners.Length == 1 && Equals(owners.GetValue(0)!.GetType().GetProperty("Owner")!.GetValue(owners.GetValue(0)), "Example partner"),
+            "The domain owner is read from the table into preferences");
+        list.CurrentCell = list.Rows[6].Cells[1];
+        list.Rows[6].Selected = true;
         remove.PerformClick();
-        Check(list.Items.Count == 6 && !list.Items.Contains("video.example.org"),
-            "Removing a domain drops only the selected entry");
+        Check(list.Rows.Count == 6 && !Domains().Contains("video.example.org") &&
+            ((Array)namedDraft.GetType().GetProperty("ConferenceOwners")!.GetValue(settings.GetType().GetProperty("Preferences")!.GetValue(settings))!).Length == 0,
+            "Removing a domain also removes its owner");
     }
 
     private static void CheckSavedConferenceSettings(Type preferencesType, Array monitors)
@@ -407,7 +425,7 @@ internal static partial class Program
             var controls = DescendantControls(conferenceTab).ToArray();
             var input = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Домен или ссылка ВКС");
             var add = controls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
-            var list = controls.OfType<Forms.ListBox>().Single();
+            var list = controls.OfType<Forms.DataGridView>().Single();
             var dialogPreferences = settings.GetType().GetProperty("Preferences")!;
             string[] ReadDomains(object preferences) => (string[])conferenceDomains.GetValue(preferences)!;
             string[] DraftDomains() => ReadDomains(dialogPreferences.GetValue(settings)!);
@@ -421,19 +439,27 @@ internal static partial class Program
             tabs.SelectedTab = conferenceTab;
             input.Text = workplaceDomain;
             add.PerformClick();
-            Check(Equals(list.SelectedItem, workplaceDomain) &&
+            Check(Equals(list.CurrentRow?.Cells[0].Value, workplaceDomain) &&
                 DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)),
                 "Using the custom domain selects the new draft entry and keeps all previously saved domains");
 
+            list.CurrentCell = list.CurrentRow!.Cells[1];
+            list.CurrentCell.Value = "Example organization";
             if (configuredDomains.Length == 0)
             {
                 settings.CancelButton!.PerformClick();
-                Check(settings.DialogResult == Forms.DialogResult.Cancel && ReadDomains(savedPreferences).Length == 0,
+                Check(settings.DialogResult == Forms.DialogResult.Cancel && ReadDomains(savedPreferences).Length == 0 &&
+                    ((Array)preferencesType.GetProperty("ConferenceOwners")!.GetValue(savedPreferences)!).Length == 0,
                     "Cancelling after the custom domain keeps an explicitly empty saved list");
             }
             else
             {
+                list.Rows[0].Cells[1].Value = "Saved owner";
                 settings.AcceptButton!.PerformClick();
+                var savedDraft = dialogPreferences.GetValue(settings)!;
+                Array savedOwners = (Array)preferencesType.GetProperty("ConferenceOwners")!.GetValue(savedDraft)!;
+                Check(savedOwners.Cast<object>().Any(owner => Equals(owner.GetType().GetProperty("Owner")!.GetValue(owner), "Saved owner")),
+                    "Saving retains the ordinary domain owner");
                 Check(settings.DialogResult == Forms.DialogResult.OK &&
                     DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)) &&
                     Equals(preferencesType.GetProperty("TrueConfServer")!.GetValue(dialogPreferences.GetValue(settings)), workplaceDomain),
