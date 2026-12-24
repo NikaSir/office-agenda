@@ -14,16 +14,16 @@ public sealed record CalendarAppointment(
     bool IsPrivate)
 {
     internal const string GlobalObjectIdSignature = "040000008200E00074C5B7101A82E008";
-    private readonly AttendeeList _attendees = AttendeeList.Empty;
+    private readonly AttendeeList _attendees = AttendeeList.EmptyAttendees;
 
     public DateTime StartUtc { get; init; } = Start.ToUniversalTime();
     public DateTime EndUtc { get; init; } = End.ToUniversalTime();
     public uint? CategoryColor { get; init; }
     public IReadOnlyList<string> Attendees
     {
-        get => IsPrivate ? AttendeeList.Empty : _attendees;
+        get => IsPrivate ? AttendeeList.EmptyAttendees : _attendees;
         init => _attendees = !IsPrivate && value is { Count: > 0 }
-            ? new AttendeeList(value.ToArray()) : AttendeeList.Empty;
+            ? new AttendeeList(value.ToArray()) : AttendeeList.EmptyAttendees;
     }
 
     [JsonInclude]
@@ -86,7 +86,7 @@ public sealed record CalendarAppointment(
     // Appointment equality is used to reuse calendar cards across worker refreshes.
     private sealed class AttendeeList(IList<string> names) : ReadOnlyCollection<string>(names), IEquatable<AttendeeList>
     {
-        internal static readonly AttendeeList Empty = new(Array.Empty<string>());
+        internal static readonly AttendeeList EmptyAttendees = new(Array.Empty<string>());
 
         public bool Equals(AttendeeList? other) => ReferenceEquals(this, other) ||
             other is not null && this.SequenceEqual(other, StringComparer.Ordinal);

@@ -865,7 +865,10 @@ public sealed class OutlookCalendar : IDisposable
         {
             System.Threading.Mutex mutex;
             using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
-                mutex = new System.Threading.Mutex(false, @"Local\OfficeTools.OutlookAccess.v1." + identity.User.Value);
+            {
+                var sid = identity.User ?? throw new InvalidOperationException("Не удалось определить пользователя Windows.");
+                mutex = new System.Threading.Mutex(false, @"Local\OfficeTools.OutlookAccess.v1." + sid.Value);
+            }
             try
             {
                 bool acquired;

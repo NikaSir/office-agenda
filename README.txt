@@ -1,4 +1,4 @@
-Office Agenda 0.1.1-beta014
+Office Agenda 0.1.1-beta015
 Переносимая сборка для Windows x64 со встроенной средой .NET 10.0.15 LTS
 
 Запуск
