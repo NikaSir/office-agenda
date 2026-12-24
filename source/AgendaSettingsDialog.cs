@@ -76,7 +76,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
     public AgendaSettingsDialog(AgendaPreferences preferences, IReadOnlyList<AgendaMonitor> monitors)
     {
         _draft = preferences with { };
-        Text = "Настройки расписания Outlook";
+        Text = "Настройки календаря";
         Font = _interfaceFont;
         _tabs.Font = _headingFont;
         _saveButton.Font = _headingFont;

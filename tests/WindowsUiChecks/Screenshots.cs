@@ -124,6 +124,7 @@ internal static partial class Program
         monitors.SetValue(Activator.CreateInstance(monitorType, testMonitor, "Проверочный монитор"), 0);
         using var settings = (Forms.Form)Activator.CreateInstance(AgendaType("AgendaSettingsDialog"),
             preferences, monitors)!;
+        Check(settings.Text == "Настройки календаря", "Unified settings title");
         var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
         var panelTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Панель");
         tabs.SelectedTab = panelTab;
