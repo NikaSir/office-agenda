@@ -131,6 +131,7 @@ internal static partial class Program
         settings.Show();
         settings.PerformLayout();
         CheckSettingsColorModes(settings, panelTab);
+        CheckAppearanceSwitch(settings, panelTab);
 
         var version = DescendantControls(settings).OfType<Forms.Label>().Single(label =>
             label.Text.StartsWith("Версия ", StringComparison.Ordinal));
@@ -177,6 +178,40 @@ internal static partial class Program
         Check(version.Visible, "Returning to the Panel tab restores the version label");
     }
 
+    private static void CheckAppearanceSwitch(Forms.Form settings, Forms.TabPage panelTab)
+    {
+        var appearance = DescendantControls(panelTab).OfType<Forms.ComboBox>().Single(c => c.AccessibleName == "Оформление");
+        var mode = ColorModeSelector(panelTab);
+        var opacity = DescendantControls(panelTab).OfType<Forms.NumericUpDown>().Single(c => c.AccessibleName == "Непрозрачность фона");
+        var previousOpacity = opacity.Value;
+        opacity.Value = 65;
+        Check(appearance.Items.Cast<object>().Select(x => x.ToString()).SequenceEqual(["Office Tools", "Классическое"]), "Unified appearance names");
+        foreach (int color in new[] { 1, 2, 0 })
+        {
+            mode.SelectedIndex = color;
+            Forms.Application.DoEvents();
+            foreach (int index in new[] { 1, 0, 1, 0 })
+            {
+                var oldHandle = appearance.Handle;
+                appearance.Focus();
+                appearance.DroppedDown = true;
+                appearance.SelectedIndex = index;
+                Forms.Application.DoEvents();
+                appearance.DroppedDown = false;
+                Forms.Application.DoEvents();
+                settings.PerformLayout();
+                Check(settings.Visible && !settings.IsDisposed && appearance.Handle == oldHandle &&
+                    opacity.Value == 65 && appearance.SelectedIndex == index, "Appearance switches safely, including dropdown and draft retention");
+                var prefs = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+                Check(prefs.GetType().GetProperty("Appearance")!.GetValue(prefs)?.ToString() ==
+                    (index == 0 ? "NikaS" : "Classic"), "Actual appearance selection is retained");
+            }
+        }
+        mode.SelectedIndex = 1;
+        Forms.Application.DoEvents();
+        opacity.Value = previousOpacity;
+    }
+
     private static void CheckSettingsColorModes(Forms.Form settings, Forms.TabPage panelTab)
     {
         var mode = ColorModeSelector(panelTab);
@@ -185,19 +220,23 @@ internal static partial class Program
             "The Panel tab defaults to System and exposes the three color modes");
 
         mode.SelectedIndex = 1;
+        Forms.Application.DoEvents();
         settings.PerformLayout();
         Check(SelectedMode() == "Light" && (Forms.SystemInformation.HighContrast ||
             settings.BackColor.ToArgb() == Drawing.Color.White.ToArgb()), "Selecting Light applies and retains Light mode");
 
         mode.SelectedIndex = 2;
+        Forms.Application.DoEvents();
         settings.PerformLayout();
         Check(SelectedMode() == "Dark" && (Forms.SystemInformation.HighContrast ||
             settings.BackColor.ToArgb() == Drawing.Color.FromArgb(32, 38, 46).ToArgb()),
             "Selecting Dark applies and retains Dark mode");
 
         mode.SelectedIndex = 0;
+        Forms.Application.DoEvents();
         Check(SelectedMode() == "System", "The System color mode can be restored after choosing an explicit theme");
         mode.SelectedIndex = 1;
+        Forms.Application.DoEvents();
         settings.PerformLayout();
 
         string? SelectedMode()

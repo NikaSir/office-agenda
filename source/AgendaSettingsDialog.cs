@@ -121,8 +121,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         _tabs.SelectedIndexChanged += (_, _) => _tabs.Invalidate();
         _tabs.GotFocus += (_, _) => _tabs.Invalidate();
         _tabs.LostFocus += (_, _) => _tabs.Invalidate();
-        _appearance.SelectedIndexChanged += (_, _) => ApplyAppearance();
-        _colorMode.SelectedIndexChanged += (_, _) => ApplyAppearance();
+        _appearance.SelectedIndexChanged += (_, _) => QueueAppearance();
+        _colorMode.SelectedIndexChanged += (_, _) => QueueAppearance();
+        _appearance.DropDownClosed += (_, _) => QueueAppearance();
+        _colorMode.DropDownClosed += (_, _) => QueueAppearance();
 
         _resetMenu.Font = _interfaceFont;
         _resetMenu.Items.Add(new Forms.ToolStripMenuItem("Эта вкладка", null, RestoreActiveTab)
@@ -195,7 +197,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         if (highContrast != _lastHighContrast || (!highContrast && ReadColorMode() == AgendaColorMode.System &&
             AgendaTheme.IsDark(AgendaColorMode.System) != (_palette == DarkPalette)))
         {
-            ApplyAppearance();
+            QueueAppearance();
         }
     }
 
@@ -695,6 +697,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         private const int WmPrintClient = 0x0318;
         private SettingsColors? _colors;
 
+        // The native combo handle must not be recreated while it is dispatching
+        // CBN_SELCHANGE/CBN_CLOSEUP. Classic uses the system colors in the same owner draw control.
+        public SettingsChoice() { DrawMode = Forms.DrawMode.OwnerDrawFixed; }
+
         public void ApplyPalette(SettingsColors? palette)
         {
             if (_colors == palette)
@@ -703,7 +709,6 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             _colors = palette;
             BackColor = palette?.Field ?? Color.Empty;
             ForeColor = palette?.Text ?? Color.Empty;
-            DrawMode = palette is null ? Forms.DrawMode.Normal : Forms.DrawMode.OwnerDrawFixed;
             Invalidate();
         }
 

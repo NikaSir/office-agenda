@@ -20,6 +20,28 @@ internal sealed partial class AgendaSettingsDialog
 
     private SettingsColors? _palette;
     private bool _lastHighContrast;
+    private bool _appearancePosted;
+
+    private void QueueAppearance()
+    {
+        if (IsDisposed || Disposing) return;
+        // Initial construction is synchronous; while visible, change chrome only
+        // after WinForms returns from the native combo notification.
+        if (!IsHandleCreated || !Visible)
+        {
+            ApplyAppearance();
+            return;
+        }
+        if (_appearancePosted) return;
+        _appearancePosted = true;
+        BeginInvoke((Action)(() =>
+        {
+            _appearancePosted = false;
+            if (IsDisposed || Disposing || _appearance.DroppedDown || _colorMode.DroppedDown)
+                return; // DropDownClosed posts the final selection again.
+            ApplyAppearance();
+        }));
+    }
     private Forms.Control[] _nativeThemedControls = [];
 
     private AgendaColorMode ReadColorMode() => _colorMode.SelectedItem is Option<AgendaColorMode> option
