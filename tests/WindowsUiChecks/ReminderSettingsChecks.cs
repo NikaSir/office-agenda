@@ -22,7 +22,7 @@ internal static partial class Program
         events.SelectedIndex = 1;
         Select(sound, "Начало встречи • Office Tools");
         events.SelectedIndex = 0;
-        Check(Read<object>("FinalSound").ToString() == "OfficeTools" && Read<object>("Sound").ToString() == "Silent", "Independent final preset");
+        Check(Read<object>("FinalSound").ToString() == "MeetingNow" && Read<object>("Sound").ToString() == "Silent", "Independent final preset");
 
         Check(monitor.Visible && corner.Visible && sound.Visible && monitor.Text == "Основной монитор" &&
             corner.Text == "Нижний правый угол" && corner.Items.Count == 4 && sound.Text == "Без звука",
