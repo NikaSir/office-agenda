@@ -196,7 +196,7 @@ internal static partial class Program
     private static void CheckPublishedSettingsControls(nint window, string tab, bool dark, WindowRect outer,
         Drawing.Bitmap bitmap, double scale, Drawing.Color background)
     {
-        if (tab is "panel" or "calendar")
+        if (tab is "panel" or "calendar" or "conference" or "conference-launch" or "alerts")
         {
             // UI Automation can expose labels from inactive WinForms pages. Use the actual pixels.
             int inkPixels = 0;
@@ -206,7 +206,7 @@ internal static partial class Program
                 if (!IsNearColor(bitmap.GetPixel(x, y), background))
                     inkPixels++;
             }
-            Check(tab == "panel" ? inkPixels > 20 * scale : inkPixels < 20 * scale,
+            Check(inkPixels > 20 * scale,
                 $"The published {tab} tab has the expected version pixels ({inkPixels})");
         }
         if (tab != "calendar" || !dark)
@@ -278,9 +278,9 @@ internal static partial class Program
         {
             "panel" => 0,
             "calendar" => 1,
-            "conference" => 2,
-            "conference-launch" => 3,
-            "alerts" => 4,
+            "alerts" => 2,
+            "conference" => 3,
+            "conference-launch" => 4,
             _ => throw new ArgumentOutOfRangeException(nameof(tab))
         };
         // The highlight spans one fixed-width tab. Use its rendered width because the
