@@ -55,7 +55,7 @@ public partial class MainWindow
         }
         if (!window.IsVisible)
             window.ShowPassively();
-        PlayReminderSound();
+        PlayReminderSound(due.Any(notice => notice.Phase == MeetingReminderPhase.Final));
     }
 
     private MeetingReminderWindow CreateMeetingReminderWindow(AgendaReminderPreferences preferences)

@@ -70,10 +70,10 @@ internal sealed partial class AgendaSettingsDialog
         _conferenceEmpty.ForeColor = _version.ForeColor;
         _trueConfError.ForeColor = _conferenceError.ForeColor = _reminderError.ForeColor = _palette?.Error ?? SystemColors.ControlText;
         foreach (var button in new[] { _saveButton, _cancelButton, _resetButton, _addConference,
-            _removeConference, _newTrueConf, _applyTrueConf, _removeTrueConf, _reminderBrowse, _reminderListen })
+            _removeConference, _newTrueConf, _applyTrueConf, _removeTrueConf, _reminderBrowse, _reminderListen, _reminderStop })
             button.Palette = _palette;
         foreach (var choice in new[] { _side, _mode, _monitor, _appearance, _colorMode, _calendarScale, _view,
-            _reminderMonitor, _reminderCorner, _reminderSound, _preferTrueConf, _preferJitsi })
+            _reminderMonitor, _reminderCorner, _soundEvent, _reminderSound, _preferTrueConf, _preferJitsi })
             choice.ApplyPalette(_palette);
         foreach (var time in new[] { _workStart, _workEnd, _lunchStart, _lunchEnd })
             time.ApplyPalette(_palette);
@@ -106,7 +106,7 @@ internal sealed partial class AgendaSettingsDialog
     private void InstallThemeHooks()
     {
         _nativeThemedControls = [_side, _mode, _monitor, _appearance, _colorMode, _calendarScale, _view, _opacity,
-            _rows, _conferenceInput, _conferenceList, _preferTrueConf, _preferJitsi, _trueConfServer, _trueConfOrganization, _trueConfServers, _reminderMonitor, _reminderCorner, _reminderSound,
+            _rows, _conferenceInput, _conferenceList, _preferTrueConf, _preferJitsi, _trueConfServer, _trueConfOrganization, _trueConfServers, _reminderMonitor, _reminderCorner, _soundEvent, _reminderSound,
             _reminderFirst, _reminderSecond, _reminderWave];
         foreach (var control in _nativeThemedControls)
             control.HandleCreated += (_, _) => ApplyNativeFieldTheme(control, _palette == DarkPalette);

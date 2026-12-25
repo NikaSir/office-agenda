@@ -148,16 +148,21 @@ internal sealed class AgendaTray : IDisposable
             _menu.Items.Add(Information(message, details));
         }
 
+        var primary = Command("Показать календарь", _showPanel);
+        var bold = new Font(_menuFont, FontStyle.Bold);
+        primary.Font = bold;
+        primary.Disposed += (_, _) => bold.Dispose();
         _menu.Items.AddRange(
         [
-            Command("Показать расписание", _showPanel),
-            Command("Обновить сейчас", _refresh),
-            new Forms.ToolStripSeparator(),
-            Command("Настройки…", _showSettings),
-            new Forms.ToolStripSeparator(),
             Information(completeReadAt is { } time
                 ? $"Полные данные от {MainWindow.FormatCalendarReadTime(time)}"
                 : hasData ? "Есть дни без полного обновления" : "Календарь ещё не обновлялся"),
+            new Forms.ToolStripSeparator(),
+            primary,
+            new Forms.ToolStripSeparator(),
+            Command("Обновить", _refresh),
+            Command("Настройки…", _showSettings),
+            new Forms.ToolStripSeparator(),
             Command("Выход", _exit)
         ]);
         e.Cancel = false;

@@ -250,7 +250,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void PlayReminderSound() => AgendaReminderPlayback.Notify(_preferences.Reminders);
+    private void PlayReminderSound(bool final) => AgendaReminderPlayback.Notify(_preferences.Reminders, final);
 
     private Task RefreshAsync(bool manual)
     {

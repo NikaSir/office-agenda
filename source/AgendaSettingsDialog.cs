@@ -16,6 +16,8 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
     private static readonly Color Accent = Color.FromArgb(245, 196, 67);
     private static readonly Color SeparatorInk = Color.FromArgb(209, 213, 219);
     private readonly Font _interfaceFont = new("Segoe UI", 11f, FontStyle.Regular, GraphicsUnit.Point);
+    private readonly Font _settingsTabFont = new("Segoe UI", 12f, FontStyle.Regular, GraphicsUnit.Point);
+    private readonly Font _selectedSettingsTabFont = new("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Point);
     private readonly Font _headingFont = new("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Point);
     private readonly Font _versionFont = new("Segoe UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
     private readonly SettingsTabs _tabs = new()
@@ -62,13 +64,13 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
     {
         DialogResult = Forms.DialogResult.Cancel
     };
-    private readonly SettingsButton _resetButton = new("Сбросить…", SettingsButtonKind.Text, 0);
+    private readonly SettingsButton _resetButton = new("Сбросить…", SettingsButtonKind.Neutral, 96);
     private readonly Forms.ContextMenuStrip _resetMenu = new();
     private readonly Forms.Label _version = new()
     {
-        Dock = Forms.DockStyle.Bottom,
-        Height = 25,
-        Padding = new Forms.Padding(11, 0, 0, 5),
+        AutoSize = true,
+        Anchor = Forms.AnchorStyles.Left,
+        Padding = new Forms.Padding(3, 0, 3, 3),
         TextAlign = ContentAlignment.BottomLeft
     };
     private AgendaPreferences _draft;
@@ -78,7 +80,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         _draft = preferences with { };
         Text = "Настройки календаря";
         Font = _interfaceFont;
-        _tabs.Font = _headingFont;
+        _tabs.Font = _settingsTabFont;
         _saveButton.Font = _headingFont;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = Forms.AutoScaleMode.Dpi;
@@ -99,7 +101,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
 
         _opacity.AccessibleName = "Непрозрачность фона";
         _opacity.AccessibleDescription = "От 35 до 100 процентов. Меняет фон панели.";
-        _panelTab = MakeTab("Панель",
+        _panelTab = MakeTab("Общие",
             ("Внешний вид", [("Оформление", _appearance),
                 ("Цветовой режим", _colorMode),
                 ("Масштаб календаря", _calendarScale),
@@ -145,17 +147,17 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             AutoSize = true,
             AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink,
             ColumnCount = 4,
-            RowCount = 1,
+            RowCount = 2,
             Padding = new Forms.Padding(15, 8, 6, 8)
         };
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
-        footer.Controls.Add(_resetButton, 0, 0);
-        footer.Controls.Add(_cancelButton, 1, 0);
-        footer.Controls.Add(_saveButton, 2, 0);
+        footer.Controls.Add(_resetButton, 0, 1);
+        footer.Controls.Add(_cancelButton, 1, 1);
+        footer.Controls.Add(_saveButton, 2, 1);
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
-        footer.Controls.Add(_settingsResizeGrip, 3, 0);
+        footer.Controls.Add(_settingsResizeGrip, 3, 1);
         footer.Paint += (_, e) =>
         {
             if (_palette is not { } palette)
@@ -165,8 +167,11 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         };
         _version.Text = $"Версия {AgendaApplicationInfo.Version}";
         _version.Font = _versionFont;
-        _panelTab.Controls.Add(_version);
         _tabArea.Controls.Add(_tabs);
+        footer.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        footer.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        footer.Controls.Add(_version, 0, 0);
+        footer.SetColumnSpan(_version, 4);
         Controls.Add(_tabArea);
         Controls.Add(footer);
         CaptureSettingsDpiLayout();
@@ -365,7 +370,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         else if (_tabs.SelectedTab == _conferenceLaunchTab)
             _preferTrueConf.Select();
         else if (_tabs.SelectedTab == _reminderTab)
-            _reminderMonitor.Select();
+            _soundEvent.Select();
         else
             _appearance.Select();
     }
@@ -381,7 +386,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
     {
         int width = SettingsPixels(104);
         foreach (Forms.TabPage tab in _tabs.TabPages)
-            width = Math.Max(width, Forms.TextRenderer.MeasureText(tab.Text, _headingFont).Width + SettingsPixels(12));
+            width = Math.Max(width, Forms.TextRenderer.MeasureText(tab.Text, _selectedSettingsTabFont).Width + SettingsPixels(12));
         return width;
     }
 
@@ -420,7 +425,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             e.Graphics.FillRectangle(accent, e.Bounds.Left, e.Bounds.Bottom - height, e.Bounds.Width, height);
         }
         Forms.TextRenderer.DrawText(e.Graphics, _tabs.TabPages[e.Index].Text,
-            selected ? _headingFont : _interfaceFont, e.Bounds, foreground,
+            selected ? _selectedSettingsTabFont : _settingsTabFont, e.Bounds, foreground,
             Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter |
             Forms.TextFormatFlags.SingleLine | Forms.TextFormatFlags.NoPrefix | Forms.TextFormatFlags.EndEllipsis);
 
@@ -441,7 +446,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             RowCount = groups.Sum(group => group.Rows.Length + 1),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
-        table.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, SettingsLabelWidth));
+        table.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, title == "Оповещения" ? 128 : SettingsLabelWidth));
         table.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
         int row = 0;
         foreach (var (heading, rows) in groups)
@@ -552,7 +557,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         base.Dispose(disposing);
         if (disposing)
         {
+            _soundPreview.Dispose();
             _resetMenu.Dispose();
+            _settingsTabFont.Dispose();
+            _selectedSettingsTabFont.Dispose();
             _headingFont.Dispose();
             _interfaceFont.Dispose();
             _versionFont.Dispose();
