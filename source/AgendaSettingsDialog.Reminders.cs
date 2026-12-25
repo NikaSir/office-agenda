@@ -16,9 +16,14 @@ internal sealed partial class AgendaSettingsDialog
         ("Системный звук Windows", AgendaReminderSound.Windows),
         ("Office Tools", AgendaReminderSound.OfficeTools),
         ("Свой WAV", AgendaReminderSound.WaveFile));
-    private readonly SettingsChoice _reminderSound = SoundChoice(), _finalSound = SoundChoice();
+    private readonly SettingsChoice _reminderSound = SoundChoice();
+    private readonly SettingsChoice _soundEvent = Choice(("Предварительное напоминание", 0), ("Последнее напоминание", 1));
+    private readonly AgendaReminderSound[] _signals = new AgendaReminderSound[2];
+    private readonly string?[] _paths = new string?[2];
+    private int _eventIndex;
+    private bool _loadingSignal;
+    private Forms.Control _waveRow = null!, _waveLabel = null!;
     private readonly OfficeSoundPreview _soundPreview = new();
-    private Forms.Button? _previewOwner;
     private readonly Forms.NumericUpDown _reminderFirst = Number(3, AgendaReminderPreferences.MaximumMinutes);
     private readonly Forms.NumericUpDown _reminderSecond = Number(2, AgendaReminderPreferences.MaximumMinutes - 1);
     private readonly Forms.Label _reminderLast = new()
@@ -33,13 +38,9 @@ internal sealed partial class AgendaSettingsDialog
         ReadOnly = true,
         Anchor = Forms.AnchorStyles.Left | Forms.AnchorStyles.Right
     };
-    private readonly Forms.TextBox _finalWave = new() { AccessibleName = "Файл WAV последнего напоминания", ReadOnly = true, Anchor = Forms.AnchorStyles.Left | Forms.AnchorStyles.Right };
-    private readonly SettingsButton _reminderBrowse = new("Обзор…", SettingsButtonKind.Neutral, 88),
-        _finalBrowse = new("Обзор…", SettingsButtonKind.Neutral, 88);
-    private readonly SettingsButton _reminderListen = new("▶", SettingsButtonKind.Neutral, 36),
-        _reminderStop = new("■", SettingsButtonKind.Neutral, 36),
-        _finalListen = new("▶", SettingsButtonKind.Neutral, 36),
-        _finalStop = new("■", SettingsButtonKind.Neutral, 36);
+    private readonly SettingsButton _reminderBrowse = new("Обзор…", SettingsButtonKind.Neutral, 94);
+    private readonly SettingsButton _reminderListen = new("▶", SettingsButtonKind.Neutral, 44),
+        _reminderStop = new("■", SettingsButtonKind.Neutral, 44);
     private readonly Forms.Label _reminderError = new()
     {
         Dock = Forms.DockStyle.Bottom,
@@ -68,37 +69,41 @@ internal sealed partial class AgendaSettingsDialog
         _reminderLast.AccessibleDescription = "Всегда за одну минуту до встречи";
         _reminderFirst.AccessibleDescription = _reminderSecond.AccessibleDescription = "Минут до начала встречи";
 
-        _finalSound.AccessibleName = "Звук последнего оповещения";
-        _reminderBrowse.AccessibleName = "Выбрать WAV предварительного оповещения";
-        _finalBrowse.AccessibleName = "Выбрать WAV последнего оповещения";
-        _reminderListen.AccessibleName = "Воспроизвести предварительное оповещение";
-        _finalListen.AccessibleName = "Воспроизвести последнее оповещение";
-        _reminderStop.AccessibleName = "Остановить предварительное оповещение";
-        _finalStop.AccessibleName = "Остановить последнее оповещение";
+        _soundEvent.AccessibleName = "Событие";
+        _soundEvent.SelectedIndex = 0;
+        _reminderBrowse.AccessibleName = "Выбрать WAV-файл";
+        _reminderListen.AccessibleName = "Воспроизвести";
+        _reminderStop.AccessibleName = "Остановить";
+        foreach (var button in new[] { _reminderListen, _reminderStop, _reminderBrowse })
+        {
+            button.AutoSize = false;
+            button.Size = button.MinimumSize;
+            button.Padding = Forms.Padding.Empty;
+            button.Margin = new Forms.Padding(6, 0, 0, 0);
+        }
         var tips = new Forms.ToolTip();
-        foreach (var button in new[] { _reminderListen, _finalListen }) tips.SetToolTip(button, "Воспроизвести");
-        foreach (var button in new[] { _reminderStop, _finalStop }) tips.SetToolTip(button, "Остановить");
+        tips.SetToolTip(_reminderListen, "Воспроизвести");
+        tips.SetToolTip(_reminderStop, "Остановить");
+        _waveRow = SoundRow(_reminderWave, _reminderBrowse);
         var page = MakeTab("Оповещения",
-            ("Размещение", [("Монитор", _reminderMonitor), ("Угол экрана", _reminderCorner)]),
-            ("За сколько напоминать", [("Первое напоминание", Inline(_reminderFirst, InlineLabel("мин"))),
-                ("Второе напоминание", Inline(_reminderSecond, InlineLabel("мин"))),
-                ("Последнее напоминание", _reminderLast)]),
-            ("Предварительное оповещение", [("Сигнал", SoundRow(_reminderSound, _reminderListen, _reminderStop)), ("Файл WAV", SoundRow(_reminderWave, _reminderBrowse))]),
-            ("Последнее оповещение", [("Сигнал", SoundRow(_finalSound, _finalListen, _finalStop)), ("Файл WAV", SoundRow(_finalWave, _finalBrowse))]));
+            ("Уведомления", [("Событие", _soundEvent),
+                ("Сигнал", SoundRow(_reminderSound, _reminderListen, _reminderStop)), ("Файл WAV", _waveRow)]),
+            ("За сколько напоминать", [("Первое", Inline(_reminderFirst, InlineLabel("мин"))),
+                ("Второе", Inline(_reminderSecond, InlineLabel("мин"))),
+                ("Последнее", _reminderLast)]),
+            ("Размещение", [("Монитор", _reminderMonitor), ("Угол экрана", _reminderCorner)]));
+        var grid = (Forms.TableLayoutPanel)_waveRow.Parent!;
+        _waveLabel = grid.GetControlFromPosition(0, grid.GetRow(_waveRow))!;
         page.Controls.Add(_reminderError);
         page.Disposed += (_, _) => tips.Dispose();
-        _reminderWave.TextChanged += (_, _) => { _soundPreview.Stop(); UpdateReminderSoundControls(); };
-        _finalWave.TextChanged += (_, _) => { _soundPreview.Stop(); UpdateReminderSoundControls(); };
-        _reminderSound.SelectedIndexChanged += (_, _) => { _soundPreview.Stop(); UpdateReminderSoundControls(); };
-        _finalSound.SelectedIndexChanged += (_, _) => { _soundPreview.Stop(); UpdateReminderSoundControls(); };
+        _soundEvent.SelectedIndexChanged += (_, _) => ShowSignal();
+        _reminderWave.TextChanged += (_, _) => CaptureSignal();
+        _reminderSound.SelectedIndexChanged += (_, _) => CaptureSignal();
         _reminderFirst.ValueChanged += (_, _) => _reminderError.Visible = false;
         _reminderSecond.ValueChanged += (_, _) => _reminderError.Visible = false;
         _reminderBrowse.Click += (_, _) => BrowseReminderWave(_reminderWave);
-        _finalBrowse.Click += (_, _) => BrowseReminderWave(_finalWave);
-        _reminderListen.Click += (_, _) => PreviewSound(false);
-        _finalListen.Click += (_, _) => PreviewSound(true);
+        _reminderListen.Click += (_, _) => PreviewSound();
         _reminderStop.Click += (_, _) => _soundPreview.Stop();
-        _finalStop.Click += (_, _) => _soundPreview.Stop();
         _soundPreview.Changed += UpdatePreviewButtons;
         _tabs.SelectedIndexChanged += (_, _) => { if (_tabs.SelectedTab != page) _soundPreview.Stop(); };
         FormClosed += (_, _) => _soundPreview.Stop();
@@ -109,7 +114,7 @@ internal sealed partial class AgendaSettingsDialog
     {
         var table = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, ColumnCount = buttons.Length + 1, RowCount = 1 };
         table.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent,100));
-        input.Dock = Forms.DockStyle.Fill;
+        input.Margin = Forms.Padding.Empty;
         table.Controls.Add(input,0,0);
         for (int i = 0; i < buttons.Length; i++)
         {
@@ -124,35 +129,50 @@ internal sealed partial class AgendaSettingsDialog
         reminders = reminders.Normalize();
         Select(_reminderMonitor, reminders.MonitorDeviceName, StringComparer.OrdinalIgnoreCase);
         Select(_reminderCorner, reminders.Corner);
-        Select(_reminderSound, reminders.Sound);
-        Select(_finalSound, reminders.EffectiveFinalSound);
+        _signals[0] = reminders.Sound;
+        _signals[1] = reminders.EffectiveFinalSound;
+        _paths[0] = reminders.WavePath;
+        _paths[1] = reminders.EffectiveFinalWavePath;
         _reminderFirst.Value = reminders.FirstMinutes;
         _reminderSecond.Value = reminders.SecondMinutes;
-        _reminderWave.Text = reminders.WavePath ?? string.Empty;
-        _finalWave.Text = reminders.EffectiveFinalWavePath ?? string.Empty;
+        ShowSignal();
+    }
+
+    private void ShowSignal()
+    {
+        _soundPreview.Stop();
+        if (_soundEvent.SelectedIndex < 0) return;
+        _eventIndex = _soundEvent.SelectedIndex;
+        _loadingSignal = true;
+        try
+        {
+            Select(_reminderSound, _signals[_eventIndex]);
+            _reminderWave.Text = _paths[_eventIndex] ?? "";
+        }
+        finally { _loadingSignal = false; }
+        UpdateReminderSoundControls();
+    }
+
+    private void CaptureSignal()
+    {
+        if (_loadingSignal || _reminderSound.SelectedIndex < 0) return;
+        _soundPreview.Stop();
+        _signals[_eventIndex] = Selected<AgendaReminderSound>(_reminderSound);
+        _paths[_eventIndex] = _reminderWave.TextLength == 0 ? null : _reminderWave.Text;
         UpdateReminderSoundControls();
     }
 
     private AgendaReminderPreferences ReadReminders() => new((int)_reminderFirst.Value, (int)_reminderSecond.Value,
         Selected<string?>(_reminderMonitor), Selected<AgendaReminderCorner>(_reminderCorner),
-        Selected<AgendaReminderSound>(_reminderSound), _reminderWave.Text.Length == 0 ? null : _reminderWave.Text,
-        Selected<AgendaReminderSound>(_finalSound), _finalWave.Text.Length == 0 ? null : _finalWave.Text);
+        _signals[0], _paths[0], _signals[1], _paths[1]);
 
-    private void UpdatePreviewButtons()
-    {
-        _reminderStop.Enabled = _soundPreview.Active && ReferenceEquals(_previewOwner, _reminderListen);
-        _finalStop.Enabled = _soundPreview.Active && ReferenceEquals(_previewOwner, _finalListen);
-    }
+    private void UpdatePreviewButtons() => _reminderStop.Enabled = _soundPreview.Active;
 
     private void UpdateReminderSoundControls()
     {
-        if (_reminderSound.SelectedIndex < 0 || _finalSound.SelectedIndex < 0) return;
-        var selected = Selected<AgendaReminderSound>(_reminderSound);
-        var final = Selected<AgendaReminderSound>(_finalSound);
-        _reminderBrowse.Enabled = _reminderWave.Enabled = selected == AgendaReminderSound.WaveFile;
-        _finalBrowse.Enabled = _finalWave.Enabled = final == AgendaReminderSound.WaveFile;
-        _reminderListen.Enabled = PreviewPath(false) != null;
-        _finalListen.Enabled = PreviewPath(true) != null;
+        bool custom = _signals[_eventIndex] == AgendaReminderSound.WaveFile;
+        _waveRow.Visible = _waveLabel.Visible = _reminderBrowse.Enabled = _reminderWave.Enabled = custom;
+        _reminderListen.Enabled = PreviewPath(_eventIndex == 1) != null;
         _reminderError.Visible = false;
         UpdatePreviewButtons();
     }
@@ -162,21 +182,20 @@ internal sealed partial class AgendaSettingsDialog
         static string? Local(string? path) =>
             AgendaReminderPlayback.IsWavePath(path) && !path!.StartsWith(@"\\", StringComparison.Ordinal) &&
             System.IO.File.Exists(path) ? path : null;
-        return Selected<AgendaReminderSound>(final ? _finalSound : _reminderSound) switch
+        return _signals[_eventIndex] switch
         {
             AgendaReminderSound.OfficeTools => Local(AgendaReminderPlayback.PresetPath(final)),
-            AgendaReminderSound.WaveFile => Local(final ? _finalWave.Text : _reminderWave.Text),
+            AgendaReminderSound.WaveFile => Local(_reminderWave.Text),
             AgendaReminderSound.Windows => Local(OfficeSoundPreview.WindowsWave("Notification.Reminder")) ??
                 Local(OfficeSoundPreview.WindowsWave("SystemAsterisk")),
             _ => null
         };
     }
 
-    private void PreviewSound(bool final)
+    private void PreviewSound()
     {
         _soundPreview.Stop();
-        _previewOwner = final ? _finalListen : _reminderListen;
-        var path = PreviewPath(final);
+        var path = PreviewPath(_eventIndex == 1);
         _reminderError.Visible = false;
         if (!_soundPreview.Play(path)) ShowReminderError("Не удалось воспроизвести выбранный звук.");
     }
@@ -210,12 +229,14 @@ internal sealed partial class AgendaSettingsDialog
         }
         if (reminders.Sound == AgendaReminderSound.WaveFile && !AgendaReminderPlayback.IsWavePath(reminders.WavePath))
         {
+            _soundEvent.SelectedIndex = 0;
             ShowReminderError("Выберите файл WAV для звука оповещения.", _reminderBrowse);
             return false;
         }
         if (reminders.EffectiveFinalSound == AgendaReminderSound.WaveFile && !AgendaReminderPlayback.IsWavePath(reminders.EffectiveFinalWavePath))
         {
-            ShowReminderError("Выберите файл WAV для последнего оповещения.", _finalBrowse);
+            _soundEvent.SelectedIndex = 1;
+            ShowReminderError("Выберите файл WAV для последнего оповещения.", _reminderBrowse);
             return false;
         }
         return true;

@@ -114,7 +114,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         _reminderTab = MakeRemindersTab(monitors, preferences.Reminders);
         _view.SelectedIndexChanged += (_, _) => UpdateWorkHoursControls();
 
-        _tabs.TabPages.AddRange([_panelTab, _calendarTab, _reminderTab, _conferenceLinksTab, _conferenceLaunchTab]);
+        _tabs.TabPages.AddRange([_panelTab, _calendarTab, _conferenceLinksTab, _conferenceLaunchTab, _reminderTab]);
         _tabs.HandleCreated += (_, _) => ResizeTabs();
         _tabs.DpiChangedAfterParent += (_, _) => ResizeTabs();
         _tabs.DrawItem += DrawTab;
@@ -365,7 +365,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         else if (_tabs.SelectedTab == _conferenceLaunchTab)
             _preferTrueConf.Select();
         else if (_tabs.SelectedTab == _reminderTab)
-            _reminderMonitor.Select();
+            _soundEvent.Select();
         else
             _appearance.Select();
     }
@@ -441,7 +441,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             RowCount = groups.Sum(group => group.Rows.Length + 1),
             Padding = new Forms.Padding(5, 14, 4, 12)
         };
-        table.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, SettingsLabelWidth));
+        table.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, title == "Оповещения" ? 128 : SettingsLabelWidth));
         table.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
         int row = 0;
         foreach (var (heading, rows) in groups)
