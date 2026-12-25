@@ -32,11 +32,11 @@ internal static partial class Program
             "Silent alerts disable audio preview and WAV controls");
 
         Select(sound, "Системный звук Windows");
-        Check(listen.Enabled && !wave.Enabled && !browse.Enabled && Read<object>("Sound").ToString() == "Windows",
-            "System sound enables audio preview while keeping the WAV controls disabled");
+        Check(!wave.Enabled && !browse.Enabled && Read<object>("Sound").ToString() == "Windows",
+            "System sound keeps the WAV controls disabled");
 
         Select(sound, "Свой WAV");
-        Check(wave.Enabled && browse.Enabled && Read<object>("Sound").ToString() == "WaveFile",
+        Check(!listen.Enabled && wave.Enabled && browse.Enabled && Read<object>("Sound").ToString() == "WaveFile",
             "Custom WAV enables the file controls");
         settings.AcceptButton!.PerformClick();
         Check(SettingsStayOpenWithError("Выберите файл WAV для звука оповещения."),
@@ -46,6 +46,7 @@ internal static partial class Program
         Select(corner, "Верхний левый угол");
         const string wavePath = @"C:\AgendaChecks\meeting-reminder.wav";
         wave.Text = wavePath;
+        Check(!listen.Enabled && !stop.Enabled, "Missing WAV cannot be previewed");
         first.Value = 45;
         second.Value = 12;
         Check(Read<string>("MonitorDeviceName") == testMonitor && Read<object>("Corner").ToString() == "TopLeft" &&
