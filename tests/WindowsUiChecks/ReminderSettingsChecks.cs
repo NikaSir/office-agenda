@@ -20,7 +20,7 @@ internal static partial class Program
         var events = Field<Forms.ComboBox>("Событие");
         Check(((Forms.TabControl)page.Parent!).TabPages.Cast<Forms.TabPage>().Last() == page, "Alerts must be last");
         events.SelectedIndex = 1;
-        Select(sound, "Office Tools");
+        Select(sound, "Начало встречи • Office Tools");
         events.SelectedIndex = 0;
         Check(Read<object>("FinalSound").ToString() == "OfficeTools" && Read<object>("Sound").ToString() == "Silent", "Independent final preset");
 
@@ -34,11 +34,11 @@ internal static partial class Program
         Check(!wave.Enabled && wave.ReadOnly && !browse.Enabled && !listen.Enabled && Read<object>("Sound").ToString() == "Silent",
             "Silent alerts disable audio preview and WAV controls");
 
-        Select(sound, "Системный звук Windows");
+        Select(sound, "Напоминание Windows");
         Check(!wave.Enabled && !browse.Enabled && Read<object>("Sound").ToString() == "Windows",
             "System sound keeps the WAV controls disabled");
 
-        Select(sound, "Свой WAV");
+        Select(sound, "Свой WAV-файл");
         Check(!listen.Enabled && wave.Enabled && browse.Enabled && Read<object>("Sound").ToString() == "WaveFile",
             "Custom WAV enables the file controls");
         settings.AcceptButton!.PerformClick();
@@ -51,9 +51,9 @@ internal static partial class Program
         wave.Text = wavePath;
         Check(!listen.Enabled && !stop.Enabled, "Missing WAV cannot be previewed");
         events.SelectedIndex = 1;
-        Check(sound.Text == "Office Tools" && !wave.Visible, "Final preset must retain its own draft");
+        Check(sound.Text == "Начало встречи • Office Tools" && !wave.Visible, "Final preset must retain its own draft");
         events.SelectedIndex = 0;
-        Check(wave.Visible && wave.Text == wavePath && sound.Text == "Свой WAV", "Preliminary WAV draft must survive switching");
+        Check(wave.Visible && wave.Text == wavePath && sound.Text == "Свой WAV-файл", "Preliminary WAV draft must survive switching");
         first.Value = 45;
         second.Value = 12;
         Check(Read<string>("MonitorDeviceName") == testMonitor && Read<object>("Corner").ToString() == "TopLeft" &&

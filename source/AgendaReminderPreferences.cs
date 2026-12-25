@@ -1,7 +1,7 @@
 namespace OutlookAgenda;
 
 internal enum AgendaReminderCorner { BottomRight, BottomLeft, TopRight, TopLeft }
-internal enum AgendaReminderSound { Silent, Windows, WaveFile, OfficeTools }
+internal enum AgendaReminderSound { Silent, Windows, WaveFile, OfficeTools, WindowsMail, WindowsNotification, WindowsMessage, WindowsInfo, NewMail, UrgentMail, MeetingReminder, MeetingNow }
 
 internal readonly record struct AgendaReminderPreferences(int FirstMinutes, int SecondMinutes,
     string? MonitorDeviceName, AgendaReminderCorner Corner, AgendaReminderSound Sound, string? WavePath,

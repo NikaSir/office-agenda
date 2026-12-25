@@ -12,10 +12,17 @@ internal sealed partial class AgendaSettingsDialog
         ("Верхний правый угол", AgendaReminderCorner.TopRight),
         ("Верхний левый угол", AgendaReminderCorner.TopLeft));
     private static SettingsChoice SoundChoice() => Choice(
+        ("Новое письмо Windows", AgendaReminderSound.WindowsMail),
+        ("Уведомление Windows", AgendaReminderSound.WindowsNotification),
+        ("Мгновенное сообщение Windows", AgendaReminderSound.WindowsMessage),
+        ("Напоминание Windows", AgendaReminderSound.Windows),
+        ("Сведения Windows", AgendaReminderSound.WindowsInfo),
+        ("Новое письмо • Office Tools", AgendaReminderSound.NewMail),
+        ("Важное письмо • Office Tools", AgendaReminderSound.UrgentMail),
+        ("Напоминание • Office Tools", AgendaReminderSound.MeetingReminder),
+        ("Начало встречи • Office Tools", AgendaReminderSound.MeetingNow),
         ("Без звука", AgendaReminderSound.Silent),
-        ("Системный звук Windows", AgendaReminderSound.Windows),
-        ("Office Tools", AgendaReminderSound.OfficeTools),
-        ("Свой WAV", AgendaReminderSound.WaveFile));
+        ("Свой WAV-файл", AgendaReminderSound.WaveFile));
     private readonly SettingsChoice _reminderSound = SoundChoice();
     private readonly SettingsChoice _soundEvent = Choice(("Предварительное напоминание", 0), ("Последнее напоминание", 1));
     private readonly AgendaReminderSound[] _signals = new AgendaReminderSound[2];
@@ -129,8 +136,8 @@ internal sealed partial class AgendaSettingsDialog
         reminders = reminders.Normalize();
         Select(_reminderMonitor, reminders.MonitorDeviceName, StringComparer.OrdinalIgnoreCase);
         Select(_reminderCorner, reminders.Corner);
-        _signals[0] = reminders.Sound;
-        _signals[1] = reminders.EffectiveFinalSound;
+        _signals[0] = reminders.Sound == AgendaReminderSound.OfficeTools ? AgendaReminderSound.MeetingReminder : reminders.Sound;
+        _signals[1] = reminders.EffectiveFinalSound == AgendaReminderSound.OfficeTools ? AgendaReminderSound.MeetingNow : reminders.EffectiveFinalSound;
         _paths[0] = reminders.WavePath;
         _paths[1] = reminders.EffectiveFinalWavePath;
         _reminderFirst.Value = reminders.FirstMinutes;
@@ -182,14 +189,12 @@ internal sealed partial class AgendaSettingsDialog
         static string? Local(string? path) =>
             AgendaReminderPlayback.IsWavePath(path) && !path!.StartsWith(@"\\", StringComparison.Ordinal) &&
             System.IO.File.Exists(path) ? path : null;
-        return _signals[_eventIndex] switch
-        {
-            AgendaReminderSound.OfficeTools => Local(AgendaReminderPlayback.PresetPath(final)),
-            AgendaReminderSound.WaveFile => Local(_reminderWave.Text),
-            AgendaReminderSound.Windows => Local(OfficeSoundPreview.WindowsWave("Notification.Reminder")) ??
-                Local(OfficeSoundPreview.WindowsWave("SystemAsterisk")),
-            _ => null
-        };
+        var sound = _signals[_eventIndex];
+        if (sound == AgendaReminderSound.Silent) return null;
+        if (sound == AgendaReminderSound.WaveFile) return Local(_reminderWave.Text);
+        if (AgendaReminderPlayback.PresetPath(sound, final) is { } preset) return Local(preset);
+        return Local(OfficeSoundPreview.WindowsWave(AgendaReminderPlayback.WindowsAlias(sound))) ??
+            Local(OfficeSoundPreview.WindowsWave("SystemAsterisk"));
     }
 
     private void PreviewSound()

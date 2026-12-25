@@ -16,7 +16,7 @@
     <StartupObject>OutlookAgenda.Program</StartupObject>
     <Product>Office Agenda</Product>
     <Company>Office Tools</Company>
-    <Version>0.1.2-beta003</Version>
+    <Version>0.1.2-beta004</Version>
   </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Drawing" />

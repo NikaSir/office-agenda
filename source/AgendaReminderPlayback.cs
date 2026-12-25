@@ -29,22 +29,51 @@ internal static class AgendaReminderPlayback
         return string.IsNullOrEmpty(root) ? null : Path.Combine(root, "Office Tools", "Sound", final ? "MeetingNow.wav" : "MeetingReminder.wav");
     }
 
+    internal static string? PresetPath(AgendaReminderSound sound, bool final) => sound switch
+    {
+        AgendaReminderSound.OfficeTools => PresetPath(final),
+        AgendaReminderSound.MeetingReminder => PresetPath(false),
+        AgendaReminderSound.MeetingNow => PresetPath(true),
+        AgendaReminderSound.NewMail => MailPresetPath("NewMail.wav"),
+        AgendaReminderSound.UrgentMail => MailPresetPath("UrgentMail.wav"),
+        _ => null
+    };
+
+    private static string? MailPresetPath(string name)
+    {
+        var reminder = PresetPath(false);
+        return reminder is null ? null : Path.Combine(Path.GetDirectoryName(reminder)!, name);
+    }
+
+    internal static string WindowsAlias(AgendaReminderSound sound) => sound switch
+    {
+        AgendaReminderSound.WindowsMail => "MailBeep",
+        AgendaReminderSound.WindowsNotification => "Notification.Default",
+        AgendaReminderSound.WindowsMessage => "Notification.IM",
+        AgendaReminderSound.WindowsInfo => StandardAlias,
+        _ => ReminderAlias
+    };
+
     internal static bool Play(AgendaReminderPreferences preferences, bool fallbackForUnavailableWave,
         Func<string, uint, bool> playback, Func<string?, bool> fileExists, bool final = false)
     {
         if (preferences.Sound == AgendaReminderSound.Silent)
             return false;
 
-        if (preferences.Sound is AgendaReminderSound.WaveFile or AgendaReminderSound.OfficeTools)
+        var preset = PresetPath(preferences.Sound, final);
+        if (preferences.Sound is AgendaReminderSound.WaveFile or AgendaReminderSound.OfficeTools or
+            AgendaReminderSound.NewMail or AgendaReminderSound.UrgentMail or AgendaReminderSound.MeetingReminder or AgendaReminderSound.MeetingNow)
         {
-            var path = preferences.Sound == AgendaReminderSound.OfficeTools ? PresetPath(final) : preferences.WavePath;
+            var path = preferences.Sound == AgendaReminderSound.WaveFile ? preferences.WavePath : preset;
             if (IsWavePath(path) && fileExists(path) && playback(path!, PlaybackFlags | FileName))
                 return true;
             if (!fallbackForUnavailableWave)
                 return false;
         }
 
-        return playback(ReminderAlias, PlaybackFlags | Alias) || playback(StandardAlias, PlaybackFlags | Alias);
+        var alias = WindowsAlias(preferences.Sound);
+        return playback(alias, PlaybackFlags | Alias) ||
+            (alias != StandardAlias && playback(StandardAlias, PlaybackFlags | Alias));
     }
 
     private static bool PlayWindowsSound(string name, uint flags) => PlaySound(name, IntPtr.Zero, flags);
