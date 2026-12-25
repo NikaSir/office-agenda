@@ -66,9 +66,9 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
     private readonly Forms.ContextMenuStrip _resetMenu = new();
     private readonly Forms.Label _version = new()
     {
-        Dock = Forms.DockStyle.Bottom,
-        Height = 25,
-        Padding = new Forms.Padding(11, 0, 0, 5),
+        AutoSize = true,
+        Anchor = Forms.AnchorStyles.Left,
+        Padding = new Forms.Padding(3, 0, 3, 3),
         TextAlign = ContentAlignment.BottomLeft
     };
     private AgendaPreferences _draft;
@@ -145,17 +145,17 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             AutoSize = true,
             AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink,
             ColumnCount = 4,
-            RowCount = 1,
+            RowCount = 2,
             Padding = new Forms.Padding(15, 8, 6, 8)
         };
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
-        footer.Controls.Add(_resetButton, 0, 0);
-        footer.Controls.Add(_cancelButton, 1, 0);
-        footer.Controls.Add(_saveButton, 2, 0);
+        footer.Controls.Add(_resetButton, 0, 1);
+        footer.Controls.Add(_cancelButton, 1, 1);
+        footer.Controls.Add(_saveButton, 2, 1);
         footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
-        footer.Controls.Add(_settingsResizeGrip, 3, 0);
+        footer.Controls.Add(_settingsResizeGrip, 3, 1);
         footer.Paint += (_, e) =>
         {
             if (_palette is not { } palette)
@@ -166,7 +166,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         _version.Text = $"Версия {AgendaApplicationInfo.Version}";
         _version.Font = _versionFont;
         _tabArea.Controls.Add(_tabs);
-        _tabArea.Controls.Add(_version);
+        footer.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        footer.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        footer.Controls.Add(_version, 0, 0);
+        footer.SetColumnSpan(_version, 4);
         Controls.Add(_tabArea);
         Controls.Add(footer);
         CaptureSettingsDpiLayout();

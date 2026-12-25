@@ -139,7 +139,7 @@ internal static partial class Program
         var versionBounds = version.Parent!.RectangleToScreen(version.Bounds);
         var saveBounds = save.Parent!.RectangleToScreen(save.Bounds);
         Check(version.Visible && version.Text == SettingsVersionText() && version.PreferredSize.Width <= version.Width &&
-            versionBounds.Bottom <= saveBounds.Top && versionBounds.Left < saveBounds.Left,
+            version.Parent == save.Parent && version.Top > 0 && versionBounds.Bottom <= saveBounds.Top && versionBounds.Left < saveBounds.Left,
             $"The Panel tab shows the full assembly version above its footer at {settings.DeviceDpi} DPI");
 
         using var tabFont = new Drawing.Font(tabs.Font, Drawing.FontStyle.Bold);
