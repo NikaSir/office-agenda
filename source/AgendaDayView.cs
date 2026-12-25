@@ -21,6 +21,7 @@ internal interface IAgendaDayView
     FrameworkElement DayHeader { get; }
     double ScrollOffset { get; }
     void Populate(IReadOnlyList<CalendarAppointment> appointments, string emptyMessage);
+    void RefreshConferenceLabels();
     void SetStatisticsAvailability(bool hasData, bool isComplete);
     void UpdateTime(DateTime now);
     void RestoreScroll(double offset);
@@ -207,6 +208,13 @@ internal sealed class AgendaDayView : IAgendaDayView
                 new Binding(nameof(UIElement.Visibility)) { Source = visibilitySource });
             return label;
         }
+    }
+
+    public void RefreshConferenceLabels()
+    {
+        for (int i = 0; i < _list.Items.Count; i++)
+            if (_list.ItemContainerGenerator.ContainerFromIndex(i) is RowContainer row)
+                row.RefreshConferenceLabel();
     }
 
     public void Populate(IReadOnlyList<CalendarAppointment> appointments, string emptyMessage)
@@ -500,6 +508,13 @@ internal sealed class AgendaDayView : IAgendaDayView
 
         public DayRow? Row { get; private set; }
 
+        internal void RefreshConferenceLabel()
+        {
+            var link = Row?.Appointment?.GetMeetingLink();
+            if (link is not null) _card?.Location.UpdateConferenceLabel(_view._actions.LinkLabel(link));
+            _view._actions.RefreshConferenceMenu(ContextMenu, link);
+        }
+
         public void Bind(DayRow row)
         {
             Row = row;
@@ -517,7 +532,7 @@ internal sealed class AgendaDayView : IAgendaDayView
                 _card.Subject.Text = row.Subject;
                 _card.SetCategory(appointment.IsPrivate ? null : appointment.CategoryColor);
                 var link = appointment.GetMeetingLink();
-                _card.Location.SetLocation(row.Location, link);
+                _card.Location.SetLocation(row.Location, link, link is null ? null : _view._actions.LinkLabel(link));
                 ContextMenu = _view._actions.CreateMenu(appointment, link);
                 Content = _card.Surface;
 

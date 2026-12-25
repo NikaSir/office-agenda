@@ -15,6 +15,9 @@ internal static partial class Program
         Uri? opened = null;
         Action<Uri> openLink = address => opened = address;
         var window = (Window)Activator.CreateInstance(type, members, binder: null, [openLink], culture: null)!;
+        string? ownerLabel = null;
+        type.GetProperty("ConferenceLabel", members)!.SetValue(window,
+            (Func<Uri, string>)(_ => ownerLabel is null ? "Открыть ВКС" : $"Открыть ВКС с {ownerLabel}"));
         var add = type.GetMethod("AddReminder", members)!;
         var show = type.GetMethod("ShowPassively", members)!;
         var place = type.GetMethod("SetPlacement", members)!;
@@ -58,6 +61,11 @@ internal static partial class Program
             var labels = ReminderFields(card).OfType<TextBlock>().ToArray();
             var dismiss = buttons.Single(button => Equals(button.Content, "Закрыть"));
             var join = buttons.Single(button => Equals(button.Content, "Открыть ВКС"));
+            ownerLabel = "Example partner";
+            card.GetType().GetMethod("RefreshConferenceLabel", members)!.Invoke(card, null);
+            Check(Equals(join.Content, "Открыть ВКС с Example partner"), "An existing reminder displays the owner");
+            ownerLabel = null;
+            card.GetType().GetMethod("RefreshConferenceLabel", members)!.Invoke(card, null);
             Check(buttons.Length == 2 && !window.ShowActivated && !window.ShowInTaskbar && window.Topmost,
                 "A passive meeting reminder keeps just the two requested commands");
             Check(new[] { "10.12 15:30–16:15", "До начала: 24:00:00", "Совещание по плану", $"Место: {address}",

@@ -23,7 +23,10 @@ internal static partial class Program
                 ("calendar", "light", "Agenda-Settings-Calendar.png", false),
                 ("calendar", "light", "Agenda-Settings-Calendar-Compact.png", true),
                 ("calendar", "dark", "Agenda-Settings-Calendar-Dark.png", false),
-                ("conference", "light", "Agenda-Settings-Conference.png", false),
+                ("conference", "light", "Agenda-Settings-Conference-Links.png", false),
+                ("conference-launch", "light", "Agenda-Settings-Conference-Launch.png", false),
+                ("conference", "dark", "Agenda-Settings-Conference-Links-Dark.png", false),
+                ("conference-launch", "dark", "Agenda-Settings-Conference-Launch-Dark.png", false),
                 ("alerts", "light", "Agenda-Settings-Alerts.png", false),
                 ("alerts", "dark", "Agenda-Settings-Alerts-Dark.png", false)
             ];
@@ -121,7 +124,8 @@ internal static partial class Program
             CheckFill(bitmap, clientTop, scale, 0.58, 0.80, 10, 18, headerColor,
                 $"The published {tab} title fills with NikaS yellow");
             var tabBackground = dark ? Drawing.Color.FromArgb(32, 38, 46) : Drawing.Color.White;
-            CheckFill(bitmap, clientTop, scale, 0.74, 0.83, 73, 83, tabBackground,
+            // Five tabs span the strip; sample the blank band below the captions and above the underline.
+            CheckFill(bitmap, clientTop, scale, 0.74, 0.83, 89, 94, tabBackground,
                 $"The published {tab} tab area has the {mode} background");
             CheckFill(bitmap, clientTop, scale, 0.05, 0.83, 63, 67, tabBackground,
                 $"Selected and unselected tabs share the {mode} background");
@@ -275,7 +279,8 @@ internal static partial class Program
             "panel" => 0,
             "calendar" => 1,
             "conference" => 2,
-            "alerts" => 3,
+            "conference-launch" => 3,
+            "alerts" => 4,
             _ => throw new ArgumentOutOfRangeException(nameof(tab))
         };
         // The highlight spans one fixed-width tab. Use its rendered width because the

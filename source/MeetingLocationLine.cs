@@ -10,6 +10,7 @@ internal sealed class MeetingLocationLine : TextBlock
     private readonly Action<Uri> _openLink;
     private Hyperlink? _link;
     private bool _primaryAction;
+    private Uri? _address;
 
     internal MeetingLocationLine(Action<Uri> openLink)
     {
@@ -18,9 +19,10 @@ internal sealed class MeetingLocationLine : TextBlock
         TextTrimming = TextTrimming.CharacterEllipsis;
     }
 
-    internal void SetLocation(string location, Uri? address)
+    internal void SetLocation(string location, Uri? address, string? label = null)
     {
         _link = null;
+        _address = address;
         _primaryAction = false;
         Inlines.Clear();
         Visibility = address is null && string.IsNullOrWhiteSpace(location) ? Visibility.Collapsed : Visibility.Visible;
@@ -37,6 +39,15 @@ internal sealed class MeetingLocationLine : TextBlock
             _openLink(address);
         };
         Inlines.Add(_link);
+        UpdateConferenceLabel(label ?? "Открыть ВКС");
+    }
+
+    internal void UpdateConferenceLabel(string label)
+    {
+        if (_link is null || _address is null) return;
+        if (_link.Inlines.FirstInline is Run run) run.Text = label;
+        _link.ToolTip = label == "Открыть ВКС" ? _address.AbsoluteUri : $"{label}\n{_address.AbsoluteUri}";
+        System.Windows.Automation.AutomationProperties.SetName(_link, label);
     }
 
     internal bool IsLinkInput(object source) =>

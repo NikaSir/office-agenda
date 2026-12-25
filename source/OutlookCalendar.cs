@@ -115,8 +115,10 @@ public sealed class OutlookCalendar : IDisposable
 
     private static T WithOutlook<T>(Func<object, T> action)
     {
+        using var access = OutlookAccess.Enter("calendar", OutlookAccess.CalendarWaitMilliseconds);
         object? application = null;
         object? session = null;
+        Marshal.ThrowExceptionForHR(CoInitializeEx(IntPtr.Zero, 2)); // COINIT_APARTMENTTHREADED
 
         try
         {
@@ -124,9 +126,9 @@ public sealed class OutlookCalendar : IDisposable
             if (outlookType is null)
                 throw new InvalidOperationException("Для календаря требуется установленный классический Outlook.");
 
-            application = Activator.CreateInstance(outlookType);
+            application = ConnectRunning(outlookType.GUID);
             if (application is null)
-                throw new InvalidOperationException("Не удалось запустить классический Outlook.");
+                throw new InvalidOperationException("Откройте классический Outlook и дождитесь его готовности.");
 
             session = ((dynamic)application).GetNamespace("MAPI");
             if (session is null)
@@ -148,13 +150,34 @@ public sealed class OutlookCalendar : IDisposable
         }
         catch (COMException error)
         {
+            OutlookAccess.Log("calendar HRESULT 0x"+unchecked((uint)error.HResult).ToString("X8"));
             throw new InvalidOperationException("Не удалось получить доступ к календарю. Проверьте почтовый профиль классического Outlook.", error);
         }
         finally
         {
-            Release(session);
-            Release(application);
+            try { try { Release(session); } finally { Release(application); } } finally { CoUninitialize(); }
         }
+    }
+
+    [DllImport("ole32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int CoInitializeEx(IntPtr reserved, uint flags);
+    [DllImport("ole32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern void CoUninitialize();
+
+    // .NET 10 does not expose Marshal.GetActiveObject; use the ROT without activating Outlook.
+    [DllImport("oleaut32.dll", PreserveSig = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int GetActiveObject(ref Guid clsid, IntPtr reserved,
+        [MarshalAs(UnmanagedType.IUnknown)] out object? application);
+
+    internal static object? ConnectRunning(Guid clsid)
+    {
+        int hr = GetActiveObject(ref clsid, IntPtr.Zero, out object? result);
+        if (hr == unchecked((int)0x800401E3)) return null; // MK_E_UNAVAILABLE
+        Marshal.ThrowExceptionForHR(hr);
+        return result;
     }
 
     private static int VisitCalendar(
@@ -824,3 +847,58 @@ public sealed class OutlookCalendar : IDisposable
             Marshal.ReleaseComObject(value);
     }
 }
+
+
+
+    // Shared same-user/session gate for synchronous Outlook calls and lifecycle transitions.
+    internal sealed class OutlookAccess : System.IDisposable
+    {
+        internal const int CalendarWaitMilliseconds = 8000;
+        internal const string BusyMessage = "Outlook занят другим приложением Office Tools. Повторите попытку.";
+        internal static System.TimeSpan RefreshInterval(string? error) =>
+            System.TimeSpan.FromSeconds(System.String.Equals(error,BusyMessage,System.StringComparison.Ordinal)?4:45);
+        private readonly System.Threading.Mutex mutex;
+        private readonly string operation;
+        private bool held;
+        private OutlookAccess(System.Threading.Mutex mutex, string operation) { this.mutex = mutex; this.operation = operation; held = true; }
+        internal static OutlookAccess Enter(string operation, int timeoutMilliseconds)
+        {
+            System.Threading.Mutex mutex;
+            using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent())
+            {
+                var sid = identity.User ?? throw new InvalidOperationException("Не удалось определить пользователя Windows.");
+                mutex = new System.Threading.Mutex(false, @"Local\OfficeTools.OutlookAccess.v1." + sid.Value);
+            }
+            try
+            {
+                bool acquired;
+                try { acquired = mutex.WaitOne(timeoutMilliseconds); }
+                catch (System.Threading.AbandonedMutexException) { acquired = true; Log("abandoned previous operation"); }
+                if (!acquired) { Log(operation + ": busy"); throw new System.TimeoutException(BusyMessage); }
+                Log(operation + ": begin");
+                return new OutlookAccess(mutex, operation);
+            }
+            catch { mutex.Dispose(); throw; }
+        }
+        internal static void Log(string message)
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Office Tools", "Logs");
+                System.IO.Directory.CreateDirectory(dir);
+                string file = System.IO.Path.Combine(dir, "Agenda-Outlook.log");
+                // No subjects, addresses, folder names, paths from messages or COM exception text.
+                if (System.IO.File.Exists(file) && new System.IO.FileInfo(file).Length >= 262144)
+                    System.IO.File.WriteAllText(file, "");
+                System.IO.File.AppendAllText(file, System.DateTime.UtcNow.ToString("o") + " " + message + System.Environment.NewLine);
+            }
+            catch { /* Diagnostics cannot interrupt Outlook or the application. */ }
+        }
+        public void Dispose()
+        {
+            if (!held) return;
+            held = false;
+            try { Log(operation + ": end"); mutex.ReleaseMutex(); }
+            finally { mutex.Dispose(); }
+        }
+    }

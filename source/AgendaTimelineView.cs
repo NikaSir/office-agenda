@@ -237,6 +237,11 @@ internal sealed class AgendaTimelineView : IAgendaDayView
         body.Loaded += InitialScroll;
     }
 
+    public void RefreshConferenceLabels()
+    {
+        foreach (var card in _meetings) card.RefreshConferenceLabel();
+    }
+
     public void Populate(IReadOnlyList<CalendarAppointment> appointments, string emptyMessage)
     {
         _statistics.SetAppointments(appointments, _nowUtc);
@@ -706,7 +711,7 @@ internal sealed class AgendaTimelineView : IAgendaDayView
             if (showLink || (!string.IsNullOrWhiteSpace(location) && height >= 53))
             {
                 _location = new MeetingLocationLine(actions.OpenLink);
-                _location.SetLocation(location, _link);
+                _location.SetLocation(location, _link, _link is null ? null : actions.LinkLabel(_link));
                 if (compactLink)
                 {
                     _title.LineHeight = _location.LineHeight = CompactMeetingLineHeight;
@@ -744,6 +749,13 @@ internal sealed class AgendaTimelineView : IAgendaDayView
             MouseLeave += (_, _) => Paint();
             IsKeyboardFocusWithinChanged += (_, _) => Paint();
             Paint();
+        }
+
+        internal void RefreshConferenceLabel()
+        {
+            if (_link is not null) _location?.UpdateConferenceLabel(_actions.LinkLabel(_link));
+            if (!ReferenceEquals(ContextMenu, _menuPlaceholder))
+                _actions.RefreshConferenceMenu(ContextMenu, _link);
         }
 
         public void UpdateTime(DateTime nowUtc)

@@ -53,7 +53,43 @@ internal sealed record AgendaPreferences
     public double Height { get; set; } = 704;
     public string? MonitorDeviceName { get; set; }
     public AgendaReminderPreferences Reminders { get; set; } = AgendaReminderPreferences.Default;
+    public bool PreferTrueConf { get; set; } = true;
+    public bool PreferJitsi { get; set; } = true;
+    public string TrueConfServer { get; set; } = "";
+    public bool TrueConfShortLinks { get; set; }
+    // Null represents the old scalar format; an empty array never resurrects a removed endpoint.
+    public TrueConfEndpoint[]? TrueConfServers { get; set; }
+    [JsonIgnore]
+    internal TrueConfEndpoint[] ConfiguredTrueConfServers =>
+        ConferenceLaunch.NormalizeServers(TrueConfServers, TrueConfServer, TrueConfShortLinks);
+    [JsonIgnore]
+    internal string[] EffectiveConferenceDomains =>
+        OutlookAgenda.ConferenceDomains.NormalizeAll(ConferenceDomains)
+            .Concat(ConfiguredTrueConfServers.Select(server => server.Host))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
     public string[] ConferenceDomains { get; set; } = OutlookAgenda.ConferenceDomains.CreateDefaults();
+    public ConferenceOwner[] ConferenceOwners { get; set; } = [];
+
+    [JsonIgnore]
+    internal ConferenceOwner[] ConfiguredConferenceOwners =>
+        OutlookAgenda.ConferenceDomains.NormalizeOwners(ConferenceOwners,
+            OutlookAgenda.ConferenceDomains.NormalizeAll(ConferenceDomains));
+
+    // The host is taken from the already validated meeting URL, never from display text.
+    internal string ConferenceLabel(Uri address)
+    {
+        const string generic = "Открыть ВКС";
+        var host = OutlookAgenda.ConferenceDomains.Normalize(address.IdnHost);
+        if (host is null) return generic;
+        var server = ConfiguredTrueConfServers.FirstOrDefault(entry =>
+            string.Equals(entry.Host, host, StringComparison.OrdinalIgnoreCase));
+        var owner = server is not null
+            ? OutlookAgenda.ConferenceDomains.NormalizeOwner(server.Organization)
+            : ConfiguredConferenceOwners.FirstOrDefault(entry =>
+                string.Equals(entry.Domain, host, StringComparison.OrdinalIgnoreCase))?.Owner;
+        return string.IsNullOrEmpty(owner) ? generic : $"{generic} с {owner}";
+    }
 
     public static AgendaPreferences Load() => Load(PreferencesPath, LegacyPreferencesPath);
 
@@ -88,6 +124,9 @@ internal sealed record AgendaPreferences
                 Height = Math.Clamp(preferences.Height, 280, 3000),
                 Reminders = preferences.Reminders.Normalize(),
                 ConferenceDomains = OutlookAgenda.ConferenceDomains.NormalizeAll(preferences.ConferenceDomains),
+                ConferenceOwners = preferences.ConfiguredConferenceOwners,
+                TrueConfServer = ConferenceLaunch.NormalizeServer(preferences.TrueConfServer),
+                TrueConfServers = preferences.ConfiguredTrueConfServers,
                 MonitorDeviceName = string.IsNullOrWhiteSpace(preferences.MonitorDeviceName)
                     ? null : preferences.MonitorDeviceName
             };

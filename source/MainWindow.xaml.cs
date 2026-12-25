@@ -208,7 +208,7 @@ public partial class MainWindow : Window
         UpdateTrayTime(now);
         if (IsVisible)
             PaintTime(now);
-        if (_refreshRequested || Stopwatch.GetElapsedTime(_lastRefreshFinished) >= RefreshInterval)
+        if (_refreshRequested || Stopwatch.GetElapsedTime(_lastRefreshFinished) >= OutlookAccess.RefreshInterval(_calendarFailure))
         {
             await RefreshAsync(manual: false);
         }
@@ -246,9 +246,7 @@ public partial class MainWindow : Window
 
         CalendarDay? FreshDay(DateTime date)
         {
-            var day = snapshot?.DayOn(date);
-            return day is { IsPartial: false, LastCompleteReadAt: { } readAt } &&
-                readAt <= nowUtc && nowUtc - readAt <= CalendarDataMaximumAge ? day : null;
+            return TrayMeetingAvailability.FreshDay(_snapshot?.DayOn(date), nowUtc, CalendarDataMaximumAge, _readIsSlow, _calendarFailure is not null);
         }
     }
 
@@ -290,7 +288,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var operation = _outlook.ReadAsync(range.Start, range.End, _preferences.ConferenceDomains);
+            var operation = _outlook.ReadAsync(range.Start, range.End, _preferences.EffectiveConferenceDomains);
             if (await ShowOutlookDelayAsync(operation, "Outlook долго отвечает", readVersion) &&
                 readVersion == _calendarReadVersion)
             {
@@ -389,19 +387,46 @@ public partial class MainWindow : Window
 
     private void OpenMeetingLink(Uri address)
     {
-        if (_closed)
-            return;
+        if (!_closed && !ConferenceLaunch.Open(address, _preferences, TryShellOpen))
+            SetStatus("Не удалось открыть ссылку на ВКС", showWarning: true);
+    }
 
+    private void OpenMeetingInBrowser(Uri address)
+    {
+        if (!_closed && !TryShellOpen(address.OriginalString))
+            SetStatus("Не удалось открыть ссылку на ВКС", showWarning: true);
+    }
+
+    internal static bool HasConferenceHandler(string protocol)
+    {
+        if (protocol is not ("trueconf" or "jitsi-meet"))
+            return false;
         try
         {
-            using var browser = Process.Start(new ProcessStartInfo(address.OriginalString)
-            {
-                UseShellExecute = true
-            });
+            using var handler = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(protocol + @"\shell\open\command");
+            return handler?.GetValue(null) is string command && !string.IsNullOrWhiteSpace(command);
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
         {
-            SetStatus("Не удалось открыть ссылку на ВКС", showWarning: true);
+            return false;
+        }
+    }
+
+    private static bool TryShellOpen(string target)
+    {
+        try
+        {
+            string? protocol = target.StartsWith("trueconf:", StringComparison.Ordinal) ? "trueconf" :
+                target.StartsWith("jitsi-meet:", StringComparison.Ordinal) ? "jitsi-meet" : null;
+            if (protocol is not null && !HasConferenceHandler(protocol))
+                return false;
+            using var process = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            // A successful shell handoff may return no process when an existing application handles it.
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
         }
     }
 
@@ -428,10 +453,12 @@ public partial class MainWindow : Window
     {
         if (_calendarFailure is { } failure)
         {
-            var message = _snapshot?.HasDataIn(_visibleRange) == true
+            bool waiting = String.Equals(failure,OutlookAccess.BusyMessage,StringComparison.Ordinal);
+            var message = waiting ? "Ожидание доступа к Outlook · повтор автоматически"
+                : _snapshot?.HasDataIn(_visibleRange) == true
                 ? "Ошибка Outlook · показаны предыдущие данные"
                 : failure;
-            SetStatus(message, failure, showWarning: true);
+            SetStatus(message, failure, showWarning: !waiting);
         }
         else if (_snapshot?.HasPartialDaysIn(_visibleRange) == true)
         {
@@ -573,7 +600,9 @@ public partial class MainWindow : Window
             {
                 var actions = new MeetingCardActions(appointment => OpenAppointmentAsync(appointment),
                     appointment => OpenAppointmentAsync(appointment, openSeries: true),
-                    OpenMeetingLink, _dock.SetMeetingMenuOpen) { Dark = _isDark };
+                    OpenMeetingLink, _dock.SetMeetingMenuOpen) { Dark = _isDark,
+                        OpenBrowser = OpenMeetingInBrowser, ConferenceLabel = _preferences.ConferenceLabel,
+                        HasNativeTarget = address => ConferenceLaunch.NativeTarget(address, _preferences) is not null };
                 IAgendaDayView view = viewMode == AgendaViewMode.List
                     ? new AgendaDayView(date, range.Start, actions, appearance, dark: _isDark, highContrast: _highContrast)
                     : new AgendaTimelineView(date, range.Start, actions, workHours, lunchBreak, appearance,
@@ -675,6 +704,7 @@ public partial class MainWindow : Window
             { IsPartial: true, LastCompleteReadAt: not null } => "В сохранённых данных встреч нет",
             { IsPartial: true } => "Данные неполные",
             not null => "Встреч нет",
+            _ when String.Equals(_calendarFailure,OutlookAccess.BusyMessage,StringComparison.Ordinal) => "Ожидание доступа к Outlook…",
             _ when _calendarFailure is not null || _readIsSlow => "Данные недоступны",
             _ => "Загрузка календаря…"
         };
@@ -740,13 +770,19 @@ public partial class MainWindow : Window
 
     private void ApplySettings(AgendaPreferences preferences)
     {
-        bool conferenceDomainsChanged = !_preferences.ConferenceDomains.SequenceEqual(
+        bool conferenceDomainsChanged = !_preferences.EffectiveConferenceDomains.SequenceEqual(
+            preferences.EffectiveConferenceDomains, StringComparer.OrdinalIgnoreCase);
+        bool manualDomainsChanged = !_preferences.ConferenceDomains.SequenceEqual(
             preferences.ConferenceDomains, StringComparer.OrdinalIgnoreCase);
+        bool serversChanged = !_preferences.ConfiguredTrueConfServers.SequenceEqual(preferences.ConfiguredTrueConfServers);
+        bool ownersChanged = !_preferences.ConfiguredConferenceOwners.SequenceEqual(preferences.ConfiguredConferenceOwners);
         bool remindersChanged = preferences.Reminders != _preferences.Reminders;
         bool reminderHorizonChanged = preferences.Reminders.FirstMinutes != _preferences.Reminders.FirstMinutes;
-        if (!conferenceDomainsChanged && (preferences with
+        if (!conferenceDomainsChanged && !manualDomainsChanged && !serversChanged && !ownersChanged && (preferences with
         {
             ConferenceDomains = _preferences.ConferenceDomains,
+            ConferenceOwners = _preferences.ConferenceOwners,
+            TrueConfServers = _preferences.TrueConfServers,
             SettingsWidth = _preferences.SettingsWidth,
             SettingsHeight = _preferences.SettingsHeight,
             SettingsLocation = _preferences.SettingsLocation
@@ -764,6 +800,12 @@ public partial class MainWindow : Window
         _preferences.Rows = preferences.Rows;
         _preferences.BackgroundOpacity = preferences.BackgroundOpacity;
         _preferences.ConferenceDomains = preferences.ConferenceDomains;
+        _preferences.ConferenceOwners = preferences.ConfiguredConferenceOwners;
+        _preferences.PreferTrueConf = preferences.PreferTrueConf;
+        _preferences.PreferJitsi = preferences.PreferJitsi;
+        _preferences.TrueConfServer = preferences.TrueConfServer;
+        _preferences.TrueConfShortLinks = preferences.TrueConfShortLinks;
+        _preferences.TrueConfServers = preferences.ConfiguredTrueConfServers;
         _preferences.Reminders = preferences.Reminders;
         if (_preferences.Width != preferences.Width || _preferences.Height != preferences.Height)
         {
@@ -786,9 +828,15 @@ public partial class MainWindow : Window
         {
             _calendarReadVersion++;
             _readIsSlow = false;
-            _snapshot = _snapshot?.RestrictConferenceLinks(preferences.ConferenceDomains);
+            _snapshot = _snapshot?.RestrictConferenceLinks(preferences.EffectiveConferenceDomains);
             UpdateVisibleDays();
             _ = RefreshAsync(manual: true);
+        }
+        if (ownersChanged || serversChanged)
+        {
+            foreach (var panel in _days.Values) panel.View.RefreshConferenceLabels();
+            if (_reminderWindow is { } reminders)
+                foreach (var card in reminders.Cards) card.RefreshConferenceLabel();
         }
         if (remindersChanged)
         {

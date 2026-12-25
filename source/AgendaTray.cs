@@ -9,7 +9,6 @@ namespace OutlookAgenda;
 
 internal sealed class AgendaTray : IDisposable
 {
-    private const string ApplicationName = "Office Agenda";
     private const string ThemeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     private readonly Dispatcher _dispatcher;
@@ -53,7 +52,7 @@ internal sealed class AgendaTray : IDisposable
         _notifyIcon = new Forms.NotifyIcon
         {
             Icon = _icon,
-            Text = IconTooltip(_meetingStatus),
+            Text = "Данные календаря недоступны",
             ContextMenuStrip = _menu,
             Visible = true
         };
@@ -103,9 +102,11 @@ internal sealed class AgendaTray : IDisposable
         }
 
         var dayEndUtc = AgendaLayout.DayBoundsUtc(localDay).End;
-        var (status, nextCheckUtc) = TrayMeetingAvailability.Evaluate(day, utc, nextDay, dayEndUtc);
+        var (status, nextCheckUtc, tooltip) = TrayMeetingAvailability.Present(day, utc, TimeZoneInfo.Local, nextDay, dayEndUtc);
         _meetingCheck = (day, nextDay, localDay, utc, nextCheckUtc);
         ReplaceIconIfChanged(_iconAppearance, status);
+        if (!String.Equals(_notifyIcon.Text, tooltip, StringComparison.Ordinal))
+            _notifyIcon.Text = tooltip;
     }
 
     private void UpdateIcon() => ReplaceIconIfChanged(GetIconAppearance(), _meetingStatus);
@@ -130,16 +131,7 @@ internal sealed class AgendaTray : IDisposable
         _icon = next;
         _iconAppearance = appearance;
         _meetingStatus = status;
-        _notifyIcon.Text = IconTooltip(status);
     }
-
-    private static string IconTooltip(TrayMeetingStatus status) => status switch
-    {
-        TrayMeetingStatus.Busy => $"{ApplicationName} — Идёт встреча",
-        TrayMeetingStatus.Upcoming => $"{ApplicationName} — Встреча в ближайшие 15 минут",
-        TrayMeetingStatus.Free => $"{ApplicationName} — Сейчас свободно",
-        _ => $"{ApplicationName} — Статус календаря недоступен"
-    };
 
     private void OnMenuOpening(object? sender, CancelEventArgs e)
     {

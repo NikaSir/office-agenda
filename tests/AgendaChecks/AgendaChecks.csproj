@@ -14,6 +14,7 @@
     <Compile Include="../../source/CalendarModels.cs" />
     <Compile Include="../../source/CalendarSnapshot.cs" />
     <Compile Include="../../source/ConferenceDomains.cs" />
+    <Compile Include="../../source/ConferenceLaunch.cs" />
     <Compile Include="../../source/MeetingBodyLink.cs" />
     <Compile Include="../../source/TrayMeetingStatus.cs" />
     <Compile Include="../../source/MeetingReminderSchedule.cs" />

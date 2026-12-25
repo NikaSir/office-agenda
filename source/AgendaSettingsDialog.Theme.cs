@@ -20,6 +20,28 @@ internal sealed partial class AgendaSettingsDialog
 
     private SettingsColors? _palette;
     private bool _lastHighContrast;
+    private bool _appearancePosted;
+
+    private void QueueAppearance()
+    {
+        if (IsDisposed || Disposing) return;
+        // Initial construction is synchronous; while visible, change chrome only
+        // after WinForms returns from the native combo notification.
+        if (!IsHandleCreated || !Visible)
+        {
+            ApplyAppearance();
+            return;
+        }
+        if (_appearancePosted) return;
+        _appearancePosted = true;
+        BeginInvoke((Action)(() =>
+        {
+            _appearancePosted = false;
+            if (IsDisposed || Disposing || _appearance.DroppedDown || _colorMode.DroppedDown)
+                return; // DropDownClosed posts the final selection again.
+            ApplyAppearance();
+        }));
+    }
     private Forms.Control[] _nativeThemedControls = [];
 
     private AgendaColorMode ReadColorMode() => _colorMode.SelectedItem is Option<AgendaColorMode> option
@@ -46,21 +68,29 @@ internal sealed partial class AgendaSettingsDialog
         _settingsResizeGrip.ForeColor = _version.ForeColor;
         _workHoursHint.ForeColor = _version.ForeColor;
         _conferenceEmpty.ForeColor = _version.ForeColor;
-        _conferenceError.ForeColor = _reminderError.ForeColor = _palette?.Error ?? SystemColors.ControlText;
+        _trueConfError.ForeColor = _conferenceError.ForeColor = _reminderError.ForeColor = _palette?.Error ?? SystemColors.ControlText;
         foreach (var button in new[] { _saveButton, _cancelButton, _resetButton, _addConference,
-            _removeConference, _reminderBrowse, _reminderListen })
+            _removeConference, _newTrueConf, _applyTrueConf, _removeTrueConf, _reminderBrowse, _reminderListen })
             button.Palette = _palette;
         foreach (var choice in new[] { _side, _mode, _monitor, _appearance, _colorMode, _calendarScale, _view,
-            _reminderMonitor, _reminderCorner, _reminderSound })
+            _reminderMonitor, _reminderCorner, _reminderSound, _preferTrueConf, _preferJitsi })
             choice.ApplyPalette(_palette);
         foreach (var time in new[] { _workStart, _workEnd, _lunchStart, _lunchEnd })
             time.ApplyPalette(_palette);
         foreach (var control in new Forms.Control[] { _opacity, _rows, _conferenceInput, _conferenceList,
-            _reminderFirst, _reminderSecond, _reminderWave })
+            _reminderFirst, _reminderSecond, _reminderWave, _trueConfServer, _trueConfOrganization, _trueConfServers })
         {
             control.BackColor = _palette?.Field ?? Color.Empty;
             control.ForeColor = _palette?.Text ?? Color.Empty;
         }
+        _conferenceList.BackgroundColor = _palette?.Field ?? SystemColors.Window;
+        _conferenceList.GridColor = _palette?.Border ?? SystemColors.ControlDark;
+        _conferenceList.DefaultCellStyle.BackColor = _palette?.Field ?? SystemColors.Window;
+        _conferenceList.DefaultCellStyle.ForeColor = _palette?.Text ?? SystemColors.WindowText;
+        _conferenceList.DefaultCellStyle.SelectionBackColor = _palette?.Selection ?? SystemColors.Highlight;
+        _conferenceList.DefaultCellStyle.SelectionForeColor = _palette?.Text ?? SystemColors.HighlightText;
+        _conferenceList.ColumnHeadersDefaultCellStyle.BackColor = _palette?.Surface ?? SystemColors.Control;
+        _conferenceList.ColumnHeadersDefaultCellStyle.ForeColor = _palette?.Text ?? SystemColors.ControlText;
         if (changedDark)
             foreach (var control in _nativeThemedControls)
                 ApplyNativeFieldTheme(control, dark);
@@ -76,7 +106,7 @@ internal sealed partial class AgendaSettingsDialog
     private void InstallThemeHooks()
     {
         _nativeThemedControls = [_side, _mode, _monitor, _appearance, _colorMode, _calendarScale, _view, _opacity,
-            _rows, _conferenceInput, _conferenceList, _reminderMonitor, _reminderCorner, _reminderSound,
+            _rows, _conferenceInput, _conferenceList, _preferTrueConf, _preferJitsi, _trueConfServer, _trueConfOrganization, _trueConfServers, _reminderMonitor, _reminderCorner, _reminderSound,
             _reminderFirst, _reminderSecond, _reminderWave];
         foreach (var control in _nativeThemedControls)
             control.HandleCreated += (_, _) => ApplyNativeFieldTheme(control, _palette == DarkPalette);

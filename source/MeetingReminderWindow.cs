@@ -16,6 +16,7 @@ internal sealed class MeetingReminderWindow : Window
     private const uint MoveWithoutActivation = 0x0001 | 0x0004 | 0x0010; // NOSIZE | NOZORDER | NOACTIVATE
 
     private readonly Action<Uri> _openLink;
+    internal Func<Uri, string>? ConferenceLabel { get; init; }
     private readonly List<MeetingReminderCard> _cards = [];
     private readonly StackPanel _cardStack = new();
     private readonly ScrollViewer _viewport;
@@ -68,7 +69,8 @@ internal sealed class MeetingReminderWindow : Window
 
     internal MeetingReminderCard AddReminder(CalendarAppointment appointment, DateTime nowUtc, bool dark, bool highContrast)
     {
-        var card = new MeetingReminderCard(appointment, dark, highContrast, _openLink);
+        var card = new MeetingReminderCard(appointment, dark, highContrast, _openLink) { ConferenceLabel = ConferenceLabel };
+        card.RefreshConferenceLabel();
         card.DismissRequested += (_, _) => Dismiss(card);
         card.UpdateCountdown(nowUtc);
         _cards.Add(card);

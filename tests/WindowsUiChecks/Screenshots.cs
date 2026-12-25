@@ -124,12 +124,14 @@ internal static partial class Program
         monitors.SetValue(Activator.CreateInstance(monitorType, testMonitor, "Проверочный монитор"), 0);
         using var settings = (Forms.Form)Activator.CreateInstance(AgendaType("AgendaSettingsDialog"),
             preferences, monitors)!;
+        Check(settings.Text == "Настройки календаря", "Unified settings title");
         var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
         var panelTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Панель");
         tabs.SelectedTab = panelTab;
         settings.Show();
         settings.PerformLayout();
         CheckSettingsColorModes(settings, panelTab);
+        CheckAppearanceSwitch(settings, panelTab);
 
         var version = DescendantControls(settings).OfType<Forms.Label>().Single(label =>
             label.Text.StartsWith("Версия ", StringComparison.Ordinal));
@@ -155,7 +157,7 @@ internal static partial class Program
         var tabBounds = Enumerable.Range(0, tabs.TabCount).Select(tabs.GetTabRect).ToArray();
         Check(tabBounds.All(bounds => tabs.ClientRectangle.Contains(bounds) &&
             Math.Abs(bounds.Y - tabBounds[0].Y) <= settings.LogicalToDeviceUnits(4)),
-            "All four settings tabs remain accessible in one row at the minimum window width");
+            "All five settings tabs remain accessible in one row at the minimum window width");
         settings.Bounds = normalBounds;
         settings.PerformLayout();
         var calendarTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Календарь");
@@ -164,7 +166,7 @@ internal static partial class Program
         CheckSettingsTimeRangeAlignment(calendarTab);
         CheckSettingsScaleAndResize(settings, calendarTab);
         CheckTimeDraftSurvivesThemeChange(settings, tabs, panelTab, calendarTab);
-        tabs.SelectedTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "ВКС");
+        tabs.SelectedTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Ссылки ВКС");
         Check(!version.Visible, "The Conference tab keeps the settings version hidden");
         CheckConferenceSettings(tabs.SelectedTab);
         CheckSavedConferenceSettings(preferencesType, monitors);
@@ -176,6 +178,40 @@ internal static partial class Program
         Check(version.Visible, "Returning to the Panel tab restores the version label");
     }
 
+    private static void CheckAppearanceSwitch(Forms.Form settings, Forms.TabPage panelTab)
+    {
+        var appearance = DescendantControls(panelTab).OfType<Forms.ComboBox>().Single(c => c.AccessibleName == "Оформление");
+        var mode = ColorModeSelector(panelTab);
+        var opacity = DescendantControls(panelTab).OfType<Forms.NumericUpDown>().Single(c => c.AccessibleName == "Непрозрачность фона");
+        var previousOpacity = opacity.Value;
+        opacity.Value = 65;
+        Check(appearance.Items.Cast<object>().Select(x => x.ToString()).SequenceEqual(["Office Tools", "Классическое"]), "Unified appearance names");
+        foreach (int color in new[] { 1, 2, 0 })
+        {
+            mode.SelectedIndex = color;
+            Forms.Application.DoEvents();
+            foreach (int index in new[] { 1, 0, 1, 0 })
+            {
+                var oldHandle = appearance.Handle;
+                appearance.Focus();
+                appearance.DroppedDown = true;
+                appearance.SelectedIndex = index;
+                Forms.Application.DoEvents();
+                appearance.DroppedDown = false;
+                Forms.Application.DoEvents();
+                settings.PerformLayout();
+                Check(settings.Visible && !settings.IsDisposed && appearance.Handle == oldHandle &&
+                    opacity.Value == 65 && appearance.SelectedIndex == index, "Appearance switches safely, including dropdown and draft retention");
+                var prefs = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+                Check(prefs.GetType().GetProperty("Appearance")!.GetValue(prefs)?.ToString() ==
+                    (index == 0 ? "NikaS" : "Classic"), "Actual appearance selection is retained");
+            }
+        }
+        mode.SelectedIndex = 1;
+        Forms.Application.DoEvents();
+        opacity.Value = previousOpacity;
+    }
+
     private static void CheckSettingsColorModes(Forms.Form settings, Forms.TabPage panelTab)
     {
         var mode = ColorModeSelector(panelTab);
@@ -184,19 +220,23 @@ internal static partial class Program
             "The Panel tab defaults to System and exposes the three color modes");
 
         mode.SelectedIndex = 1;
+        Forms.Application.DoEvents();
         settings.PerformLayout();
         Check(SelectedMode() == "Light" && (Forms.SystemInformation.HighContrast ||
             settings.BackColor.ToArgb() == Drawing.Color.White.ToArgb()), "Selecting Light applies and retains Light mode");
 
         mode.SelectedIndex = 2;
+        Forms.Application.DoEvents();
         settings.PerformLayout();
         Check(SelectedMode() == "Dark" && (Forms.SystemInformation.HighContrast ||
             settings.BackColor.ToArgb() == Drawing.Color.FromArgb(32, 38, 46).ToArgb()),
             "Selecting Dark applies and retains Dark mode");
 
         mode.SelectedIndex = 0;
+        Forms.Application.DoEvents();
         Check(SelectedMode() == "System", "The System color mode can be restored after choosing an explicit theme");
         mode.SelectedIndex = 1;
+        Forms.Application.DoEvents();
         settings.PerformLayout();
 
         string? SelectedMode()
@@ -272,23 +312,137 @@ internal static partial class Program
     private static void CheckConferenceSettings(Forms.TabPage page)
     {
         var controls = DescendantControls(page).ToArray();
-        var list = controls.OfType<Forms.ListBox>().Single(control => control.AccessibleName == "Домены ВКС");
+        var list = controls.OfType<Forms.DataGridView>().Single(control => control.AccessibleName == "Домены ВКС");
         var input = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Домен или ссылка ВКС");
         var add = controls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
         var remove = controls.OfType<Forms.Button>().Single(button => button.Text == "Удалить выбранный");
-        Check(list.Visible && list.Height >= list.ItemHeight * 4 && list.Items.Count == 6 &&
-            list.Items.Contains("meet.google.com") && list.Items.Contains("meet.jit.si"),
-            "The conference tab shows six generic default domains " +
-            $"(visible={list.Visible}, height={list.Height}, item height={list.ItemHeight}, count={list.Items.Count})");
+        string[] Domains() => list.Rows.Cast<Forms.DataGridViewRow>().Select(row => (string)row.Cells[0].Value!).ToArray();
+        Check(list.Visible && list.Height >= list.ColumnHeadersHeight + list.RowTemplate.Height * 3 && list.Rows.Count == 6 &&
+            Domains().Contains("meet.google.com") && Domains().Contains("meet.jit.si") &&
+            list.Columns[0].ReadOnly && list.Columns[1].HeaderText == "Владелец ВКС" && !list.Columns[1].ReadOnly,
+            "The conference table shows all six default domains and an editable owner column");
+        list.CurrentCell = null;
+        list.ClearSelection();
         Check(!add.Enabled && !remove.Enabled, "Conference actions are unavailable until there is text or a selection");
+        var settings = page.FindForm()!;
+        var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
+        var launch = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Запуск ВКС");
+        var launchControls = DescendantControls(launch).ToArray();
+        Check(!controls.OfType<Forms.ComboBox>().Any() && !launchControls.OfType<Forms.DataGridView>().Any(control => control.AccessibleName == "Домены ВКС"),
+            "Conference links and launch policy have separate controls");
+        input.Text = "draft.example.org";
+        tabs.SelectedTab = launch;
+        var prefer = launchControls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: TrueConf");
+        var jitsi = launchControls.OfType<Forms.ComboBox>().Single(control => control.AccessibleName == "Способ подключения: Jitsi Meet");
+        var server = launchControls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
+        Check(prefer.Visible && server.Visible && server.Enabled, "TrueConf launch controls are visible on the conference tab");
+        prefer.SelectedIndex = 1;
+        Check(server.Enabled, "Browser mode still permits managing recognized server domains");
+        prefer.SelectedIndex = 0;
+        Check(server.Enabled && jitsi.Visible && jitsi.SelectedIndex == 0, "Jitsi defaults to automatic and TrueConf server is enabled again");
+        jitsi.SelectedIndex = 1;
+        var settingsValue = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+        Check(!(bool)settingsValue.GetType().GetProperty("PreferJitsi")!.GetValue(settingsValue)! &&
+            (bool)settingsValue.GetType().GetProperty("PreferTrueConf")!.GetValue(settingsValue)!,
+            "Jitsi browser mode is independent of TrueConf");
+        tabs.SelectedTab = page;
+        Check(input.Text == "draft.example.org" && jitsi.SelectedIndex == 1, "Switching tabs preserves unfinished domain and launch mode drafts");
+        var binding = BindingFlags.Instance | BindingFlags.NonPublic;
+        var defaults = Activator.CreateInstance(settingsValue.GetType())!;
+        settings.GetType().GetMethod("LoadConferenceLaunch", binding)!.Invoke(settings, [defaults]);
+        Check(input.Text == "draft.example.org" && jitsi.SelectedIndex == 0,
+            "Resetting launch settings preserves the pending domain input");
+        jitsi.SelectedIndex = 1;
+        settings.GetType().GetMethod("LoadConferenceDomains", binding)!.Invoke(settings, [defaults]);
+        Check(jitsi.SelectedIndex == 1 && string.IsNullOrEmpty(input.Text),
+            "Resetting link settings preserves launch mode");
+        jitsi.SelectedIndex = 0;
+        input.Clear();
+        tabs.SelectedTab = launch;
+        var endpointList = launchControls.OfType<Forms.ListBox>().Single(control => control.AccessibleName == "Серверы TrueConf");
+        var org = launchControls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Организация TrueConf");
+        var shortLinks = launchControls.OfType<Forms.CheckBox>().Single(control => control.Text.StartsWith("Короткие ссылки"));
+        var apply = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
+        var newServer = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Новая запись");
+        var deleteServer = launchControls.OfType<Forms.Button>().Single(button => button.Text == "Удалить");
+        // At both ordinary and enlarged sizes the server list remains compact and
+        // the editors have distinct aligned rows, rather than touching borders.
+        void CheckServerEditorLayout()
+        {
+            Forms.Application.DoEvents();
+            var organizationBounds = org.RectangleToScreen(org.ClientRectangle);
+            var serverBounds = server.RectangleToScreen(server.ClientRectangle);
+            var providerBounds = prefer.RectangleToScreen(prefer.ClientRectangle);
+            var jitsiBounds = jitsi.RectangleToScreen(jitsi.ClientRectangle);
+            Check(endpointList.Height <= endpointList.ItemHeight * 10,
+                "The TrueConf list does not consume all available vertical space");
+            Check(organizationBounds.Left == serverBounds.Left && organizationBounds.Right == serverBounds.Right &&
+                serverBounds.Top - organizationBounds.Bottom >= 4,
+                "TrueConf editor fields align and have visible spacing");
+            Check(jitsiBounds.Top - providerBounds.Bottom >= 4,
+                "Provider controls have distinct rows");
+        }
+        CheckServerEditorLayout();
+        var originalSize = settings.Size;
+        settings.Size = new Drawing.Size(originalSize.Width + 120, originalSize.Height + 150);
+        CheckServerEditorLayout();
+        settings.Size = originalSize;
+        Forms.Application.DoEvents();
+        org.Text = "Организация A"; server.Text = "first.example.org"; shortLinks.Checked = true;
+        apply.PerformClick();
+        newServer.PerformClick();
+        org.Text = "Организация B"; server.Text = "second.example.org";
+        apply.PerformClick();
+        Check(endpointList.Items.Count == 2 && !shortLinks.Checked, "Two organizations maintain independent server entries and short-link settings");
+        endpointList.SelectedIndex = 0;
+        Check(server.Text == "first.example.org" && org.Text == "Организация A" && shortLinks.Checked, "Selected server restores organization and policy");
+        endpointList.SelectedIndex = 1;
+        Check(server.Text == "second.example.org" && org.Text == "Организация B" && !shortLinks.Checked, "Second server does not inherit the first policy");
+        server.Text = "first.example.org";
+        apply.PerformClick();
+        Check(endpointList.Items.Count == 2 && endpointList.SelectedIndex == 1, "Duplicate domain cannot replace another server");
+        server.Text = "second.example.org";
+        org.Text = "Организация C";
+        apply.PerformClick();
+        Check(endpointList.Items[1]!.ToString()!.Contains("Организация C"), "Editing updates only the selected organization");
+        deleteServer.PerformClick();
+        Check(endpointList.Items.Count == 1 && endpointList.Items[0]!.ToString()!.Contains("first.example.org"), "Removing one organization leaves the other server intact");
+        deleteServer.PerformClick();
+        Check(endpointList.Items.Count == 0, "All servers can be explicitly removed");
+        tabs.SelectedTab = page;
+
+        var viewport = controls.OfType<Forms.Panel>().Single(panel => panel.AutoScroll);
+        viewport.ScrollControlIntoView(input);
+        Forms.Application.DoEvents();
+        Check(viewport.RectangleToScreen(viewport.ClientRectangle).Contains(input.RectangleToScreen(input.ClientRectangle)),
+            "Conference domain input scrolls fully into view");
+        viewport.ScrollControlIntoView(list);
+        Forms.Application.DoEvents();
+        Check(viewport.RectangleToScreen(viewport.ClientRectangle).IntersectsWith(list.RectangleToScreen(list.ClientRectangle)),
+            "Conference domain list remains reachable in the normal settings window");
 
         input.Text = "https://Video.Example.org:443/rooms/123";
         add.PerformClick();
-        Check(list.Items.Count == 7 && Equals(list.SelectedItem, "video.example.org"),
+        Check(list.Rows.Count == 7 && Equals(list.CurrentRow?.Cells[0].Value, "video.example.org"),
             "Adding a meeting URL selects only its normalized domain");
+        list.CurrentCell = list.Rows[6].Cells[1];
+        list.Select();
+        Check(list.BeginEdit(true), "The owner cell supports keyboard editing");
+        ((Forms.TextBox)list.EditingControl!).Text = "Example partner";
+        Check(list.EndEdit(), "Owner editing commits to the dialog draft");
+        tabs.SelectedTab = launch;
+        tabs.SelectedTab = page;
+        Check(Equals(list.Rows[6].Cells[1].Value, "Example partner"), "The owner draft survives tab switching");
+        var namedDraft = settings.GetType().GetProperty("Preferences")!.GetValue(settings)!;
+        Array owners = (Array)namedDraft.GetType().GetProperty("ConferenceOwners")!.GetValue(namedDraft)!;
+        Check(owners.Length == 1 && Equals(owners.GetValue(0)!.GetType().GetProperty("Owner")!.GetValue(owners.GetValue(0)), "Example partner"),
+            "The domain owner is read from the table into preferences");
+        list.CurrentCell = list.Rows[6].Cells[1];
+        list.Rows[6].Selected = true;
         remove.PerformClick();
-        Check(list.Items.Count == 6 && !list.Items.Contains("video.example.org"),
-            "Removing a domain drops only the selected entry");
+        Check(list.Rows.Count == 6 && !Domains().Contains("video.example.org") &&
+            ((Array)namedDraft.GetType().GetProperty("ConferenceOwners")!.GetValue(settings.GetType().GetProperty("Preferences")!.GetValue(settings))!).Length == 0,
+            "Removing a domain also removes its owner");
     }
 
     private static void CheckSavedConferenceSettings(Type preferencesType, Array monitors)
@@ -303,7 +457,7 @@ internal static partial class Program
             using var settings = (Forms.Form)Activator.CreateInstance(AgendaType("AgendaSettingsDialog"),
                 savedPreferences, monitors)!;
             var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
-            var conferenceTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "ВКС");
+            var conferenceTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Ссылки ВКС");
             tabs.SelectedTab = conferenceTab;
             settings.Show();
             settings.PerformLayout();
@@ -311,31 +465,45 @@ internal static partial class Program
             var controls = DescendantControls(conferenceTab).ToArray();
             var input = controls.OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Домен или ссылка ВКС");
             var add = controls.OfType<Forms.Button>().Single(button => button.Text == "Добавить");
-            var list = controls.OfType<Forms.ListBox>().Single();
+            var list = controls.OfType<Forms.DataGridView>().Single();
             var dialogPreferences = settings.GetType().GetProperty("Preferences")!;
             string[] ReadDomains(object preferences) => (string[])conferenceDomains.GetValue(preferences)!;
             string[] DraftDomains() => ReadDomains(dialogPreferences.GetValue(settings)!);
 
             Check(DraftDomains().SequenceEqual(configuredDomains),
                 $"A saved list with {configuredDomains.Length} domains preserves the configured domains");
+            var launchTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Запуск ВКС");
+            tabs.SelectedTab = launchTab;
+            var server = DescendantControls(launchTab).OfType<Forms.TextBox>().Single(control => control.AccessibleName == "Сервер TrueConf");
+            server.Text = workplaceDomain;
+            tabs.SelectedTab = conferenceTab;
             input.Text = workplaceDomain;
             add.PerformClick();
-            Check(Equals(list.SelectedItem, workplaceDomain) &&
+            Check(Equals(list.CurrentRow?.Cells[0].Value, workplaceDomain) &&
                 DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)),
                 "Using the custom domain selects the new draft entry and keeps all previously saved domains");
 
+            list.CurrentCell = list.CurrentRow!.Cells[1];
+            list.CurrentCell.Value = "Example organization";
             if (configuredDomains.Length == 0)
             {
                 settings.CancelButton!.PerformClick();
-                Check(settings.DialogResult == Forms.DialogResult.Cancel && ReadDomains(savedPreferences).Length == 0,
+                Check(settings.DialogResult == Forms.DialogResult.Cancel && ReadDomains(savedPreferences).Length == 0 &&
+                    ((Array)preferencesType.GetProperty("ConferenceOwners")!.GetValue(savedPreferences)!).Length == 0,
                     "Cancelling after the custom domain keeps an explicitly empty saved list");
             }
             else
             {
+                list.Rows[0].Cells[1].Value = "Saved owner";
                 settings.AcceptButton!.PerformClick();
+                var savedDraft = dialogPreferences.GetValue(settings)!;
+                Array savedOwners = (Array)preferencesType.GetProperty("ConferenceOwners")!.GetValue(savedDraft)!;
+                Check(savedOwners.Cast<object>().Any(owner => Equals(owner.GetType().GetProperty("Owner")!.GetValue(owner), "Saved owner")),
+                    "Saving retains the ordinary domain owner");
                 Check(settings.DialogResult == Forms.DialogResult.OK &&
-                    DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)),
-                    "Saving an accepted custom domain adds it to the custom list");
+                    DraftDomains().SequenceEqual(configuredDomains.Append(workplaceDomain)) &&
+                    Equals(preferencesType.GetProperty("TrueConfServer")!.GetValue(dialogPreferences.GetValue(settings)), workplaceDomain),
+                    "Saving an accepted custom domain retains the native server and domain list");
             }
         }
     }

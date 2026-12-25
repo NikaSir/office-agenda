@@ -9,6 +9,13 @@ internal static class TrayMeetingStatusChecks
         var laterMeeting = Appointment("later", now.AddMinutes(30), now.AddMinutes(50));
         var day = Day([meeting, laterMeeting]);
         var noticeTime = meeting.StartUtc.AddMinutes(-15);
+        var maximumAge = TimeSpan.FromSeconds(60);
+        check("Slow refresh preserves last complete fresh data and tray colour",
+            TrayMeetingAvailability.Evaluate(TrayMeetingAvailability.FreshDay(day, now.AddSeconds(12), maximumAge, true, false), now.AddSeconds(12)).Status == TrayMeetingStatus.Free);
+        check("Actual failure, partial or expired data still clears tray colour",
+            TrayMeetingAvailability.FreshDay(day, now, maximumAge, false, true) is null &&
+            TrayMeetingAvailability.FreshDay(day with { IsPartial = true }, now, maximumAge, true, false) is null &&
+            TrayMeetingAvailability.FreshDay(day, now.AddSeconds(61), maximumAge, true, false) is null);
 
         check("The tray stays neutral without a reliable calendar day",
             TrayMeetingAvailability.Evaluate(null, now) == (TrayMeetingStatus.Unknown, DateTime.MaxValue) &&
@@ -70,6 +77,35 @@ internal static class TrayMeetingStatusChecks
                 (TrayMeetingStatus.Upcoming, lateToday.StartUtc) &&
             TrayMeetingAvailability.Evaluate(Day([lateToday]), lateToday.StartUtc, dayEndUtc: midnight) ==
                 (TrayMeetingStatus.Busy, midnight));
+
+        var free = TrayMeetingAvailability.Present(Day([]), now, TimeZoneInfo.Utc);
+        var unknown = TrayMeetingAvailability.Present(null, now, TimeZoneInfo.Utc);
+        check("Status-only tooltips without application name",
+            free.Tooltip == "Сейчас свободно" && unknown.Tooltip == "Данные календаря недоступны");
+        var upcoming = TrayMeetingAvailability.Present(day, meeting.StartUtc.AddMinutes(-7).AddSeconds(-1), TimeZoneInfo.Utc);
+        var seven = TrayMeetingAvailability.Present(day, meeting.StartUtc.AddMinutes(-7), TimeZoneInfo.Utc);
+        var last = TrayMeetingAvailability.Present(day, meeting.StartUtc.AddSeconds(-1), TimeZoneInfo.Utc);
+        check("Countdown uses ceiling, ticks on the exact next minute and never displays zero",
+            upcoming.Status == TrayMeetingStatus.Upcoming && upcoming.Tooltip == "До встречи 8 мин" &&
+            upcoming.NextCheckUtc == meeting.StartUtc.AddMinutes(-7) &&
+            seven.Tooltip == "До встречи 7 мин" && seven.NextCheckUtc == meeting.StartUtc.AddMinutes(-6) &&
+            last.Tooltip == "До встречи 1 мин" && last.NextCheckUtc == meeting.StartUtc);
+        var moscow = TimeZoneInfo.CreateCustomTimeZone("test +03", TimeSpan.FromHours(3), "+03", "+03");
+        var busy = TrayMeetingAvailability.Present(day, meeting.StartUtc, moscow);
+        check("Busy tooltip reports the actual meeting end in local time",
+            busy.Status == TrayMeetingStatus.Busy && busy.Tooltip == "Идёт встреча · до 13:40");
+        var midnightBusy = TrayMeetingAvailability.Present(Day([lateToday]), lateToday.StartUtc, TimeZoneInfo.Utc, dayEndUtc: midnight);
+        check("Midnight check does not replace the actual meeting end in the tooltip",
+            midnightBusy.NextCheckUtc == midnight && midnightBusy.Tooltip == "Идёт встреча · до 00:15");
+        var freshBusy = Day([Appointment("active", now.AddMinutes(-1), now.AddMinutes(1))]);
+        var freshUpcoming = Day([Appointment("soon", now.AddMinutes(7), now.AddMinutes(8))]);
+        check("Slow refresh preserves the free, upcoming and busy presentations while fresh",
+            TrayMeetingAvailability.Present(TrayMeetingAvailability.FreshDay(Day([]), now.AddSeconds(12), maximumAge, true, false), now.AddSeconds(12), TimeZoneInfo.Utc).Status == TrayMeetingStatus.Free &&
+            TrayMeetingAvailability.Present(TrayMeetingAvailability.FreshDay(freshUpcoming, now.AddSeconds(12), maximumAge, true, false), now.AddSeconds(12), TimeZoneInfo.Utc).Status == TrayMeetingStatus.Upcoming &&
+            TrayMeetingAvailability.Present(TrayMeetingAvailability.FreshDay(freshBusy, now.AddSeconds(12), maximumAge, true, false), now.AddSeconds(12), TimeZoneInfo.Utc).Status == TrayMeetingStatus.Busy);
+        check("Expired or failed refresh gives neutral text, never stale free/busy",
+            TrayMeetingAvailability.Present(TrayMeetingAvailability.FreshDay(freshBusy, now.AddSeconds(61), maximumAge, true, false), now.AddSeconds(61), TimeZoneInfo.Utc).Status == TrayMeetingStatus.Unknown &&
+            TrayMeetingAvailability.Present(TrayMeetingAvailability.FreshDay(freshBusy, now.AddSeconds(12), maximumAge, false, true), now.AddSeconds(12), TimeZoneInfo.Utc).Tooltip == "Данные календаря недоступны");
 
         CalendarDay Day(IReadOnlyList<CalendarAppointment> appointments) => new(appointments, now, now, IsPartial: false);
     }

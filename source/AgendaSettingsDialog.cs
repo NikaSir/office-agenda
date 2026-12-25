@@ -54,7 +54,8 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
     };
     private readonly Forms.TabPage _panelTab;
     private readonly Forms.TabPage _calendarTab;
-    private readonly Forms.TabPage _conferenceTab;
+    private readonly Forms.TabPage _conferenceLinksTab;
+    private readonly Forms.TabPage _conferenceLaunchTab;
     private readonly Forms.TabPage _reminderTab;
     private readonly SettingsButton _saveButton = new("Сохранить", SettingsButtonKind.Primary, 108);
     private readonly SettingsButton _cancelButton = new("Отмена", SettingsButtonKind.Neutral, 94)
@@ -75,7 +76,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
     public AgendaSettingsDialog(AgendaPreferences preferences, IReadOnlyList<AgendaMonitor> monitors)
     {
         _draft = preferences with { };
-        Text = "Настройки расписания Outlook";
+        Text = "Настройки календаря";
         Font = _interfaceFont;
         _tabs.Font = _headingFont;
         _saveButton.Font = _headingFont;
@@ -108,19 +109,22 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             ("Отображение", [("Вид календаря", _view), ("Рядов по вертикали", _rows)]),
             ("Рабочий день", [("Часы работы", TimeRange(_workStart, _workEnd, "рабочего дня", _workHoursHint)),
                 ("Обед", TimeRange(_lunchStart, _lunchEnd, "обеда"))]));
-        _conferenceTab = MakeConferenceTab();
+        _conferenceLinksTab = MakeConferenceLinksTab();
+        _conferenceLaunchTab = MakeConferenceLaunchTab();
         _reminderTab = MakeRemindersTab(monitors, preferences.Reminders);
         _view.SelectedIndexChanged += (_, _) => UpdateWorkHoursControls();
 
-        _tabs.TabPages.AddRange([_panelTab, _calendarTab, _conferenceTab, _reminderTab]);
+        _tabs.TabPages.AddRange([_panelTab, _calendarTab, _conferenceLinksTab, _conferenceLaunchTab, _reminderTab]);
         _tabs.HandleCreated += (_, _) => ResizeTabs();
         _tabs.DpiChangedAfterParent += (_, _) => ResizeTabs();
         _tabs.DrawItem += DrawTab;
         _tabs.SelectedIndexChanged += (_, _) => _tabs.Invalidate();
         _tabs.GotFocus += (_, _) => _tabs.Invalidate();
         _tabs.LostFocus += (_, _) => _tabs.Invalidate();
-        _appearance.SelectedIndexChanged += (_, _) => ApplyAppearance();
-        _colorMode.SelectedIndexChanged += (_, _) => ApplyAppearance();
+        _appearance.SelectedIndexChanged += (_, _) => QueueAppearance();
+        _colorMode.SelectedIndexChanged += (_, _) => QueueAppearance();
+        _appearance.DropDownClosed += (_, _) => QueueAppearance();
+        _colorMode.DropDownClosed += (_, _) => QueueAppearance();
 
         _resetMenu.Font = _interfaceFont;
         _resetMenu.Items.Add(new Forms.ToolStripMenuItem("Эта вкладка", null, RestoreActiveTab)
@@ -175,12 +179,15 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         LoadPanel(preferences);
         LoadCalendar(preferences);
         LoadConferenceDomains(preferences);
+        LoadConferenceLaunch(preferences);
         LoadReminders(preferences.Reminders);
     }
 
     internal void SelectCalendarTab() => _tabs.SelectedTab = _calendarTab;
 
-    internal void SelectConferenceTab() => _tabs.SelectedTab = _conferenceTab;
+    internal void SelectConferenceTab() => _tabs.SelectedTab = _conferenceLinksTab;
+
+    internal void SelectConferenceLaunchTab() => _tabs.SelectedTab = _conferenceLaunchTab;
 
     internal void SelectRemindersTab() => _tabs.SelectedTab = _reminderTab;
 
@@ -190,7 +197,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         if (highContrast != _lastHighContrast || (!highContrast && ReadColorMode() == AgendaColorMode.System &&
             AgendaTheme.IsDark(AgendaColorMode.System) != (_palette == DarkPalette)))
         {
-            ApplyAppearance();
+            QueueAppearance();
         }
     }
 
@@ -199,6 +206,8 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         get
         {
             var workHours = ReadWorkHours();
+            var servers = ReadTrueConfServers();
+            var firstServer = servers.FirstOrDefault();
             return _draft with
             {
                 Side = Selected<DockSide>(_side),
@@ -216,7 +225,13 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
                 WorkHours = workHours.IsValid ? workHours : _draft.WorkHours,
                 LunchBreak = ReadLunchBreak(),
                 Reminders = ReadReminders(),
-                ConferenceDomains = _conferenceList.Items.Cast<string>().ToArray()
+                ConferenceDomains = ReadConferenceDomains(),
+                ConferenceOwners = ReadConferenceOwners(),
+                PreferTrueConf = Selected<bool>(_preferTrueConf),
+                PreferJitsi = Selected<bool>(_preferJitsi),
+                TrueConfServers = servers,
+                TrueConfServer = firstServer?.Host ?? "",
+                TrueConfShortLinks = firstServer?.ShortLinks ?? false
             };
         }
     }
@@ -277,7 +292,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             return;
         }
 
-        if (ValidateReminders() && TryAddConferenceDomain())
+        if (ValidateReminders() && _conferenceList.EndEdit() && TryAddConferenceDomain() && ApplyTrueConfDraft())
             DialogResult = Forms.DialogResult.OK;
     }
 
@@ -300,8 +315,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         var defaults = new AgendaPreferences();
         if (active == _panelTab)
             LoadPanel(defaults);
-        else if (active == _conferenceTab)
+        else if (active == _conferenceLinksTab)
             LoadConferenceDomains(defaults);
+        else if (active == _conferenceLaunchTab)
+            LoadConferenceLaunch(defaults);
         else if (active == _reminderTab)
             LoadReminders(defaults.Reminders);
         else
@@ -320,6 +337,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         LoadPanel(_draft);
         LoadCalendar(_draft);
         LoadConferenceDomains(_draft);
+        LoadConferenceLaunch(_draft);
         LoadReminders(_draft.Reminders);
     }
 
@@ -342,8 +360,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         base.OnShown(e);
         if (_tabs.SelectedTab == _calendarTab)
             _view.Select();
-        else if (_tabs.SelectedTab == _conferenceTab)
+        else if (_tabs.SelectedTab == _conferenceLinksTab)
             _conferenceInput.Select();
+        else if (_tabs.SelectedTab == _conferenceLaunchTab)
+            _preferTrueConf.Select();
         else if (_tabs.SelectedTab == _reminderTab)
             _reminderMonitor.Select();
         else
@@ -677,6 +697,10 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         private const int WmPrintClient = 0x0318;
         private SettingsColors? _colors;
 
+        // The native combo handle must not be recreated while it is dispatching
+        // CBN_SELCHANGE/CBN_CLOSEUP. Classic uses the system colors in the same owner draw control.
+        public SettingsChoice() { DrawMode = Forms.DrawMode.OwnerDrawFixed; }
+
         public void ApplyPalette(SettingsColors? palette)
         {
             if (_colors == palette)
@@ -685,7 +709,6 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
             _colors = palette;
             BackColor = palette?.Field ?? Color.Empty;
             ForeColor = palette?.Text ?? Color.Empty;
-            DrawMode = palette is null ? Forms.DrawMode.Normal : Forms.DrawMode.OwnerDrawFixed;
             Invalidate();
         }
 

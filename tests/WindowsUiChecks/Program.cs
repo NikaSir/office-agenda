@@ -38,8 +38,8 @@ internal static partial class Program
         {
             var screenshotDirectory = Environment.GetEnvironmentVariable("AGENDA_UI_SCREENSHOTS");
             RunChecks(window, screenshotDirectory);
-            CheckTrayIconPixels();
             CheckSettingsLayout();
+            CheckTrayIconPixels();
             CheckMeetingReminderWindow();
             CheckReminderStackSchedule();
             CheckMainTimelineReflow();
@@ -58,8 +58,6 @@ internal static partial class Program
         var assembly = typeof(CalendarAppointment).Assembly;
         var create = assembly.GetType("OutlookAgenda.TrayCalendarIcon", true)!.GetMethod("Create")!;
         var status = assembly.GetType("OutlookAgenda.TrayMeetingStatus", true)!;
-        var tooltip = assembly.GetType("OutlookAgenda.AgendaTray", true)!
-            .GetMethod("IconTooltip", BindingFlags.NonPublic | BindingFlags.Static)!;
         DrawingIcon Draw(int size, DrawingColor ink, string state, bool highContrast = false) =>
             (DrawingIcon)create.Invoke(null, [new DrawingSize(size, size), ink, Enum.Parse(status, state), highContrast])!;
 
@@ -116,13 +114,38 @@ internal static partial class Program
             }
         }
 
-        foreach (var (state, text) in new[]
+        var trayType = assembly.GetType("OutlookAgenda.AgendaTray", true)!;
+        var dayType = assembly.GetType("OutlookAgenda.CalendarDay", true)!;
+        var update = trayType.GetMethod("UpdateMeetingStatus", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var notifyField = trayType.GetField("_notifyIcon", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var iconField = trayType.GetField("_icon", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Func<(DateTime? CompleteReadAt, bool HasData, string? Message, string? Details)> info = () => (null, false, null, null);
+        Action noop = () => { };
+        using (var tray = (IDisposable)Activator.CreateInstance(trayType, Dispatcher.CurrentDispatcher, info, noop, noop, noop, noop)!)
         {
-            ("Busy", "Идёт встреча"), ("Upcoming", "Встреча в ближайшие 15 минут"),
-            ("Free", "Сейчас свободно"), ("Unknown", "Статус календаря недоступен")
-        })
-            Check(tooltip.Invoke(null, [Enum.Parse(status, state)]) is string label && label.EndsWith(text, StringComparison.Ordinal),
-                $"The tray tooltip describes {state} without relying on glyph color");
+            var notify = (System.Windows.Forms.NotifyIcon)notifyField.GetValue(tray)!;
+            Check(notify.Text == "Данные календаря недоступны", "Initial tray tooltip is neutral and contains no program name");
+            var now = DateTime.Now.Date.AddHours(10);
+            var utc = now.ToUniversalTime();
+            CalendarAppointment appointment = new("test", "store", "Meeting", "", utc.AddMinutes(8), utc.AddMinutes(20), false, false);
+            object Day(CalendarAppointment[] appts) => Activator.CreateInstance(dayType,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+                [appts, utc, utc, false], CultureInfo.InvariantCulture)!;
+            var day = Day([appointment]);
+            update.Invoke(tray, [day, null, now]);
+            var before = iconField.GetValue(tray);
+            Check(notify.Text == "До встречи 8 мин", "Actual tray tooltip shows countdown");
+            update.Invoke(tray, [day, null, now.AddMinutes(1)]);
+            Check(notify.Text == "До встречи 7 мин" && ReferenceEquals(before, iconField.GetValue(tray)),
+                "Countdown changes without recreating the tray icon");
+            update.Invoke(tray, [day, null, now.AddMinutes(8)]);
+            Check(notify.Text == "Идёт встреча · до " + now.AddMinutes(20).ToString("HH:mm", CultureInfo.InvariantCulture)
+                && !ReferenceEquals(before, iconField.GetValue(tray)), "Busy tooltip and icon transition together");
+            update.Invoke(tray, [Day([]), null, now.AddMinutes(20)]);
+            Check(notify.Text == "Сейчас свободно", "Free tray tooltip contains only status");
+            update.Invoke(tray, [null, null, now.AddMinutes(21)]);
+            Check(notify.Text == "Данные календаря недоступны", "Missing calendar data clears tooltip status");
+        }
 
         static bool HasFullGlyph(System.Drawing.Bitmap outline, System.Drawing.Bitmap painted, DrawingColor ink)
         {
@@ -173,6 +196,10 @@ internal static partial class Program
             (Action<Uri>)(link => openedLink = link),
             (Action<bool>)(_ => { }))!;
 
+        string? conferenceOwner = null;
+        actionsType.GetProperty("ConferenceLabel", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(actions,
+            (Func<Uri, string>)(address => address.IdnHost == "video.example.test" && conferenceOwner is not null
+                ? $"Открыть ВКС с {conferenceOwner}" : "Открыть ВКС"));
         var date = new DateTime(2026, 1, 13);
         var timeline = Activator.CreateInstance(timelineType, date, date.AddDays(-1), actions, workHours, lunchBreak,
             classicAppearance, false)!;
@@ -285,6 +312,11 @@ internal static partial class Program
             "Opening the short meeting's menu builds its commands and displays the conference domain");
         join.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, join));
         Check(openedLink?.AbsoluteUri == appointments[3].Location, "The conference menu command sends the correct URL");
+        conferenceOwner = "Example partner";
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(timeline, null);
+        Check(Equals(join.Header, "Открыть ВКС с Example partner"), "An existing short-card menu updates its owner");
+        conferenceOwner = null;
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(timeline, null);
 
         appointments[4] = appointments[4] with { Subject = "Updated meeting" };
         populate.Invoke(timeline, [appointments, ""]);
@@ -413,6 +445,17 @@ internal static partial class Program
         updateTime.Invoke(nikas, [date.AddHours(12)]);
         Check(linkText.Text == "Открыть ВКС" && activeLink.ReadLocalValue(TextElement.BackgroundProperty) == DependencyProperty.UnsetValue,
             "An ended meeting keeps the conference command and returns to a neutral appearance");
+
+        conferenceOwner = "Example partner";
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(nikas, null);
+        Check(linkText.Text == "Открыть ВКС с Example partner" &&
+            AutomationProperties.GetName(activeLink) == "Открыть ВКС с Example partner",
+            "The visible meeting action updates in place with an accessible owner label");
+        activeLink.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent, activeLink));
+        Check(openedLink?.AbsoluteUri == meetingUrl, "Changing the caption never changes the original URL");
+        conferenceOwner = null;
+        timelineType.GetMethod("RefreshConferenceLabels")!.Invoke(nikas, null);
+        Check(linkText.Text == "Открыть ВКС", "Clearing the owner restores the generic label");
 
         var fullDay = Activator.CreateInstance(timelineType, date, date, actions, workHours, lunchBreak,
             nikasAppearance, true)!;

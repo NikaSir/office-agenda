@@ -262,6 +262,96 @@ var springLunch = AgendaTimelineLayout.Build([], new DateTime(2026, 3, 29), time
 Check("Lunch shading spans the repeated hour and omits the skipped hour",
     fallLunch.LunchBreak is { StartMinute: 60, EndMinute: 150 } && springLunch.LunchBreak is null);
 
+var trueConf = new AgendaPreferences { TrueConfServer = "video.example.org" };
+var standardMeeting = new Uri("https://video.example.org/c/abc123");
+Check("TrueConf uses documented protocol for explicitly configured server",
+    ConferenceLaunch.TrueConfTarget(standardMeeting, trueConf) == @"trueconf:\c\abc123@video.example.org%23vcs");
+foreach (string unsafeLink in new[] {
+    "https://video.example.org.evil.example/c/123", "https://video.example.org/c/123?token=x",
+    "https://video.example.org/c/123#fragment", "https://video.example.org/c/a%2Fb",
+    "https://video.example.org:8443/c/123", "https://video.example.org/a/../c/123",
+    "https://user@video.example.org/c/123", "https://video.example.org/c/123/extra",
+    "https://video.example.org/123", "https://video.example.org/c/abc&force=1" })
+    Check("Browser fallback for unsupported invitation: " + unsafeLink,
+        ConferenceLaunch.TrueConfTarget(new Uri(unsafeLink), trueConf) is null);
+Check("Short numeric links require explicit opt-in", ConferenceLaunch.TrueConfTarget(
+    new Uri("https://video.example.org/123"), trueConf with { TrueConfShortLinks = true }) == @"trueconf:\c\123@video.example.org%23vcs");
+Check("Disabled or unconfigured TrueConf always uses browser",
+    ConferenceLaunch.TrueConfTarget(standardMeeting, trueConf with { PreferTrueConf = false }) is null &&
+    ConferenceLaunch.TrueConfTarget(standardMeeting, new AgendaPreferences()) is null);
+var multi = new AgendaPreferences
+{
+    TrueConfServer = "legacy.example.org",
+    TrueConfShortLinks = true,
+    ConferenceDomains = ["meet.google.com"],
+    TrueConfServers = [new("video.example.org", "Org A", true), new("remote.example.org", "Org B", false)]
+};
+Check("Same conference ID resolves independently for different organizations",
+    ConferenceLaunch.TrueConfTarget(new Uri("https://video.example.org/c/123"), multi) == @"trueconf:\c\123@video.example.org%23vcs" &&
+    ConferenceLaunch.TrueConfTarget(new Uri("https://remote.example.org/c/123"), multi) == @"trueconf:\c\123@remote.example.org%23vcs");
+Check("Short numeric links are enabled independently and never applied to another organization",
+    ConferenceLaunch.TrueConfTarget(new Uri("https://video.example.org/123"), multi) == @"trueconf:\c\123@video.example.org%23vcs" &&
+    ConferenceLaunch.TrueConfTarget(new Uri("https://remote.example.org/123"), multi) is null);
+Check("The server list overrides legacy scalar and never guesses a host",
+    ConferenceLaunch.TrueConfTarget(new Uri("https://legacy.example.org/c/123"), multi) is null &&
+    ConferenceLaunch.TrueConfTarget(new Uri("https://sub.remote.example.org/c/123"), multi) is null &&
+    ConferenceLaunch.TrueConfTarget(new Uri("https://remote.example.org.evil.example/c/123"), multi) is null &&
+    ConferenceLaunch.TrueConfTarget(new Uri("https://remote.example.org/c/123?token=x"), multi) is null);
+Check("Explicit empty server list cannot resurrect an old host",
+    ConferenceLaunch.TrueConfTarget(new Uri("https://legacy.example.org/c/123"), multi with { TrueConfServers = [] }) is null);
+Check("Configured servers extend discovery without altering manual domains",
+    multi.EffectiveConferenceDomains.SequenceEqual(["meet.google.com", "video.example.org", "remote.example.org"]) &&
+    multi.ConferenceDomains.SequenceEqual(["meet.google.com"]) &&
+    MeetingBodyLink.Find("Подключиться https://remote.example.org/c/123", multi.EffectiveConferenceDomains)?.IdnHost == "remote.example.org");
+Check("Removing an organization removes only its automatic domain",
+    (multi with { TrueConfServers = [multi.TrueConfServers![0]] }).EffectiveConferenceDomains.SequenceEqual(["meet.google.com", "video.example.org"]));
+var aliases = multi with {
+    ConferenceDomains = ["meet.google.com", "video.example.org"],
+    ConferenceOwners = [new("MEET.GOOGLE.COM", "  Example   partner "), new("video.example.org", "Unused name")]
+};
+Check("Conference button uses an exact normalized owner, not a suffix or a URL path",
+    aliases.ConferenceLabel(new Uri("https://MEET.GOOGLE.COM/abc")) == "Открыть ВКС с Example partner" &&
+    aliases.ConferenceLabel(new Uri("https://meet.google.com.evil.example/abc")) == "Открыть ВКС" &&
+    aliases.ConferenceLabel(new Uri("https://sub.meet.google.com/abc")) == "Открыть ВКС");
+Check("TrueConf organization is the authoritative label regardless of launch mode",
+    (aliases with { PreferTrueConf = false }).ConferenceLabel(standardMeeting) == "Открыть ВКС с Org A" &&
+    aliases.ConferenceLabel(new Uri("https://remote.example.org/c/123")) == "Открыть ВКС с Org B");
+Check("Empty and unknown owners keep the generic button",
+    new AgendaPreferences().ConferenceLabel(standardMeeting) == "Открыть ВКС" &&
+    (aliases with { ConferenceDomains = [] }).ConferenceLabel(new Uri("https://meet.google.com/abc")) == "Открыть ВКС");
+var attempted = new List<string>();
+Check("Fallback for second organization preserves exact original link",
+    ConferenceLaunch.Open(new Uri("https://remote.example.org/c/123"), multi,
+        target => { attempted.Add(target); return attempted.Count == 2; }) &&
+    attempted.SequenceEqual([@"trueconf:\c\123@remote.example.org%23vcs", "https://remote.example.org/c/123"]));
+attempted.Clear();
+Check("Missing native handler falls back to original link", ConferenceLaunch.Open(standardMeeting, trueConf,
+    target => { attempted.Add(target); return attempted.Count == 2; }) &&
+    attempted.SequenceEqual(new[] { @"trueconf:\c\abc123@video.example.org%23vcs", standardMeeting.OriginalString }));
+attempted.Clear();
+Check("Successful native handoff never opens browser", ConferenceLaunch.Open(standardMeeting, trueConf,
+    target => { attempted.Add(target); return true; }) && attempted.Count == 1 && attempted[0].StartsWith("trueconf:"));
+
+var jitsiMeeting = new Uri("https://meet.jit.si/Example_Room-1");
+Check("Jitsi uses host-qualified documented deep link", ConferenceLaunch.NativeTarget(jitsiMeeting,
+    new AgendaPreferences()) == "jitsi-meet://meet.jit.si/Example_Room-1");
+Check("Jitsi browser preference suppresses native launch", ConferenceLaunch.NativeTarget(jitsiMeeting,
+    new AgendaPreferences { PreferJitsi = false }) is null);
+foreach (string link in new[] { "https://meet.jit.si.evil.example/Room", "https://meet.jit.si/Room?jwt=secret",
+    "https://meet.jit.si/Room#config.startWithAudioMuted=true", "https://meet.jit.si/Room%2FExtra",
+    "https://meet.jit.si:8443/Room", "https://user@meet.jit.si/Room", "https://meet.jit.si/a/../Room",
+    "http://meet.jit.si/Room", "https://meet.jit.si/Room/extra", "https://meet.jit.si/http-bind",
+    "https://my.mts-link.ru/123/456", "https://events.webinar.ru/123/456", "https://telemost.yandex.ru/j/123",
+    "https://meet.google.com/abc-defg-hij", "https://vcs.imind.ru/#join:123" })
+    Check("Preserve original URL: " + link, ConferenceLaunch.NativeTarget(new Uri(link), new AgendaPreferences()) is null);
+attempted.Clear();
+Check("Jitsi missing handler uses original HTTPS URL", ConferenceLaunch.Open(jitsiMeeting, new AgendaPreferences(),
+    target => { attempted.Add(target); return attempted.Count == 2; }) &&
+    attempted.SequenceEqual(new[] { "jitsi-meet://meet.jit.si/Example_Room-1", jitsiMeeting.OriginalString }));
+attempted.Clear();
+Check("Jitsi successful handoff does not open web", ConferenceLaunch.Open(jitsiMeeting, new AgendaPreferences(),
+    target => { attempted.Add(target); return true; }) && attempted.Count == 1 && attempted[0].StartsWith("jitsi-meet:"));
+
 var settingsDirectory = Directory.CreateTempSubdirectory("nikas-agenda-checks-");
 try
 {
@@ -370,10 +460,40 @@ void CheckSettings(string settings)
     Check("Invalid reminder phases and corner normalize without replacing other choices",
         RestoredMatches(customReminders with { Reminders = customReminders.Reminders with
         { FirstMinutes = 15, SecondMinutes = 5, Corner = AgendaReminderCorner.BottomRight } }));
+    var nativePreferences = preferences with { TrueConfServer = "video.example.org", PreferTrueConf = false, TrueConfShortLinks = true, PreferJitsi = false };
+    nativePreferences.Save(settings);
+    Check("TrueConf preferences survive save and load", RestoredMatches(nativePreferences));
+    var migrated = AgendaPreferences.Load(settings);
+    Check("Legacy single-server preferences migrate to the server list with the short-link policy intact",
+        migrated.TrueConfServers is [{ Host: "video.example.org", ShortLinks: true }] &&
+        migrated.ConfiguredTrueConfServers[0].Organization == "");
+    var multiPreferences = nativePreferences with { TrueConfServers =
+        [new("video.example.org", "First organization", true), new("remote.example.org", "Second organization", false)] };
+    multiPreferences.Save(settings);
+    Check("Two organization records and separate short-link choices survive save/load",
+        RestoredMatches(multiPreferences));
+    (multiPreferences with { TrueConfServers = [] }).Save(settings);
+    Check("Explicit empty list survives persistence despite previous scalar host",
+        AgendaPreferences.Load(settings).ConfiguredTrueConfServers.Length == 0);
+    (nativePreferences with { TrueConfServer = "https://video.example.org/c/123" }).Save(settings);
+    Check("Invalid stored TrueConf server is cleared", RestoredMatches(nativePreferences with { TrueConfServer = "" }));
     var customDomains = preferences with { ConferenceDomains = ["video.example.org", "tc.meetings.example"] };
     customDomains.Save(settings);
     Check("A saved conference list retains custom entries and leaves removed starter domains absent",
         RestoredMatches(customDomains));
+    var namedDomains = customDomains with { ConferenceOwners =
+        [new("VIDEO.EXAMPLE.ORG", "  Example partner "), new("removed.example.org", "Removed"), new("tc.meetings.example", " ")] };
+    namedDomains.Save(settings);
+    var restoredOwners = AgendaPreferences.Load(settings);
+    Check("Owner labels round trip and stale or empty entries are removed",
+        restoredOwners.ConferenceDomains.SequenceEqual(customDomains.ConferenceDomains) &&
+        restoredOwners.ConferenceOwners.SequenceEqual([new ConferenceOwner("video.example.org", "Example partner")]));
+    File.WriteAllText(settings, "{\"ConferenceDomains\":[\"video.example.org\"]}");
+    var legacyDomains = AgendaPreferences.Load(settings);
+    Check("Legacy domain-only settings stay intact with no fabricated owners",
+        legacyDomains.ConferenceDomains.SequenceEqual(["video.example.org"]) &&
+        legacyDomains.ConferenceOwners.Length == 0 &&
+        legacyDomains.ConferenceLabel(new Uri("https://video.example.org/c/123")) == "Открыть ВКС");
     var emptiedDomains = preferences with { ConferenceDomains = [] };
     emptiedDomains.Save(settings);
     Check("An explicitly emptied conference domain list stays empty after saving and loading",
@@ -408,6 +528,8 @@ void CheckSettings(string settings)
     {
         var restored = AgendaPreferences.Load(settings);
         return restored.ConferenceDomains.SequenceEqual(expected.ConferenceDomains) &&
-            restored with { ConferenceDomains = expected.ConferenceDomains } == expected;
+            restored.ConfiguredTrueConfServers.SequenceEqual(expected.ConfiguredTrueConfServers) &&
+            restored.ConfiguredConferenceOwners.SequenceEqual(expected.ConfiguredConferenceOwners) &&
+            restored with { ConferenceDomains = expected.ConferenceDomains, TrueConfServers = expected.TrueConfServers, ConferenceOwners = expected.ConferenceOwners } == expected;
     }
 }
