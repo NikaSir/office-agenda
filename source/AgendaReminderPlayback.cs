@@ -20,18 +20,24 @@ internal static class AgendaReminderPlayback
     internal static bool Preview(AgendaReminderPreferences preferences) =>
         Play(preferences, fallbackForUnavailableWave: false, PlayWindowsSound, File.Exists);
 
-    internal static void Notify(AgendaReminderPreferences preferences) =>
-        Play(preferences, fallbackForUnavailableWave: true, PlayWindowsSound, File.Exists);
+    internal static void Notify(AgendaReminderPreferences preferences, bool final = false) =>
+        Play(final ? preferences.ForFinal() : preferences, fallbackForUnavailableWave: true, PlayWindowsSound, File.Exists, final);
+
+    internal static string? PresetPath(bool final)
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        return string.IsNullOrEmpty(root) ? null : Path.Combine(root, "Office Tools", "Sound", final ? "MeetingNow.wav" : "MeetingReminder.wav");
+    }
 
     internal static bool Play(AgendaReminderPreferences preferences, bool fallbackForUnavailableWave,
-        Func<string, uint, bool> playback, Func<string?, bool> fileExists)
+        Func<string, uint, bool> playback, Func<string?, bool> fileExists, bool final = false)
     {
         if (preferences.Sound == AgendaReminderSound.Silent)
             return false;
 
-        if (preferences.Sound == AgendaReminderSound.WaveFile)
+        if (preferences.Sound is AgendaReminderSound.WaveFile or AgendaReminderSound.OfficeTools)
         {
-            var path = preferences.WavePath;
+            var path = preferences.Sound == AgendaReminderSound.OfficeTools ? PresetPath(final) : preferences.WavePath;
             if (IsWavePath(path) && fileExists(path) && playback(path!, PlaybackFlags | FileName))
                 return true;
             if (!fallbackForUnavailableWave)

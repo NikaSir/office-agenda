@@ -13,8 +13,13 @@ internal static partial class Program
         var last = Field<Forms.Label>("Последнее напоминание");
         var wave = Field<Forms.TextBox>("Файл WAV");
         var browse = controls.OfType<Forms.Button>().Single(button =>
-            button.Text.StartsWith("Обзор", StringComparison.Ordinal));
-        var listen = controls.OfType<Forms.Button>().Single(button => button.Text == "Прослушать");
+            button.AccessibleName == "Выбрать WAV предварительного оповещения");
+        var listen = controls.OfType<Forms.Button>().Single(button => button.AccessibleName == "Воспроизвести предварительное оповещение");
+        var stop = controls.OfType<Forms.Button>().Single(button => button.AccessibleName == "Остановить предварительное оповещение");
+        Check(listen.Text == "▶" && stop.Text == "■" && !stop.Enabled, "Independent preview controls");
+        var final = Field<Forms.ComboBox>("Звук последнего оповещения");
+        Select(final, "Office Tools");
+        Check(Read<object>("FinalSound").ToString() == "OfficeTools" && Read<object>("Sound").ToString() == "Silent", "Independent final preset");
 
         Check(monitor.Visible && corner.Visible && sound.Visible && monitor.Text == "Основной монитор" &&
             corner.Text == "Нижний правый угол" && corner.Items.Count == 4 && sound.Text == "Без звука",

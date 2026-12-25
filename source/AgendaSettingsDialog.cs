@@ -99,7 +99,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
 
         _opacity.AccessibleName = "Непрозрачность фона";
         _opacity.AccessibleDescription = "От 35 до 100 процентов. Меняет фон панели.";
-        _panelTab = MakeTab("Панель",
+        _panelTab = MakeTab("Общие",
             ("Внешний вид", [("Оформление", _appearance),
                 ("Цветовой режим", _colorMode),
                 ("Масштаб календаря", _calendarScale),
@@ -114,7 +114,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         _reminderTab = MakeRemindersTab(monitors, preferences.Reminders);
         _view.SelectedIndexChanged += (_, _) => UpdateWorkHoursControls();
 
-        _tabs.TabPages.AddRange([_panelTab, _calendarTab, _conferenceLinksTab, _conferenceLaunchTab, _reminderTab]);
+        _tabs.TabPages.AddRange([_panelTab, _calendarTab, _reminderTab, _conferenceLinksTab, _conferenceLaunchTab]);
         _tabs.HandleCreated += (_, _) => ResizeTabs();
         _tabs.DpiChangedAfterParent += (_, _) => ResizeTabs();
         _tabs.DrawItem += DrawTab;
@@ -165,8 +165,8 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         };
         _version.Text = $"Версия {AgendaApplicationInfo.Version}";
         _version.Font = _versionFont;
-        _panelTab.Controls.Add(_version);
         _tabArea.Controls.Add(_tabs);
+        _tabArea.Controls.Add(_version);
         Controls.Add(_tabArea);
         Controls.Add(footer);
         CaptureSettingsDpiLayout();
@@ -552,6 +552,7 @@ internal sealed partial class AgendaSettingsDialog : Forms.Form
         base.Dispose(disposing);
         if (disposing)
         {
+            _soundPreview.Dispose();
             _resetMenu.Dispose();
             _headingFont.Dispose();
             _interfaceFont.Dispose();
