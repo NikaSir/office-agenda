@@ -278,9 +278,9 @@ internal static partial class Program
         {
             "panel" => 0,
             "calendar" => 1,
-            "alerts" => 2,
-            "conference" => 3,
-            "conference-launch" => 4,
+            "alerts" => 4,
+            "conference" => 2,
+            "conference-launch" => 3,
             _ => throw new ArgumentOutOfRangeException(nameof(tab))
         };
         // The highlight spans one fixed-width tab. Use its rendered width because the
