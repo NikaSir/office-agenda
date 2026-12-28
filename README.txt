@@ -1,11 +1,11 @@
-Office Agenda 0.1.1
-Windows x64: автономный комплект со встроенной средой .NET 10.0.15 LTS или компактный комплект с совместимой Desktop Runtime 10 x64
+﻿Office Agenda 0.1.2-beta006 — компонент Office Tools
+Запуск и завершение только через Office Launcher. Автономный режим прекращён. Требуется отдельная Desktop Runtime 10 x64 (10.0.15+).
+
 
 Запуск
 1. Распакуйте архив.
 2. Убедитесь, что в классическом Outlook настроен почтовый профиль.
-3. Закройте предыдущую версию командой «Выход» в трее и запустите
-   OfficeAgenda.exe. Повторный запуск покажет уже открытую панель.
+3. Запустите Agenda через Office Launcher. Повторный запуск через Launcher покажет открытую панель.
 
 Приложение читает основной календарь текущего профиля классического Outlook.
 Новый Outlook для Windows не поддерживает используемый интерфейс календаря.
@@ -125,7 +125,7 @@ Windows x64: автономный комплект со встроенной с�
 Для сборки используются SDK .NET 10.0.404 и среда .NET 10.0.15.
 Из распакованной папки выполните:
 
-dotnet publish source/OutlookAgenda.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o publish
+dotnet publish source/OutlookAgenda.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -o publish-compact
 
 dotnet run --project tests/AgendaChecks -c Release
 dotnet run --project tests/OutlookProviderChecks -c Release
@@ -135,7 +135,7 @@ dotnet run --project tests/OutlookWorkerChecks -c Release
 Сборка и автоматические проверки выполнены. Запуск EXE, работа трея
 и открытие встреч с реальным профилем Outlook в Windows не проверялись.
 
-Launcher beta010: штатное завершение собственного экземпляра по приватной служебной команде; без Launcher приложение работает самостоятельно.
+Launcher: обязательный приватный канал запуска, готовности и завершения. При выходе Launcher Agenda штатно закрывается.
 
 
 Календарь подключается только к уже активному Outlook; запуск выполняется пользователем или Launcher.

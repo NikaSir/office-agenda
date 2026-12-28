@@ -59,6 +59,13 @@ internal static partial class Program
             UseShellExecute = false,
             RedirectStandardOutput = true
         };
+        var token = Guid.NewGuid().ToString("N");
+        using var ready = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, @"Local\OfficeTools.Lifecycle.v2." + token + ".Ready");
+        using var stop = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, @"Local\OfficeTools.Lifecycle.v2." + token + ".Stop");
+        using var owner = Process.GetCurrentProcess();
+        launch.EnvironmentVariables["OFFICE_TOOLS_LIFECYCLE_TOKEN"] = token;
+        launch.EnvironmentVariables["OFFICE_TOOLS_LAUNCHER_PID"] = owner.Id.ToString(CultureInfo.InvariantCulture);
+        launch.EnvironmentVariables["OFFICE_TOOLS_LAUNCHER_START"] = owner.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
         launch.ArgumentList.Add("--preview-settings");
         launch.ArgumentList.Add(tab);
         launch.ArgumentList.Add(mode);
