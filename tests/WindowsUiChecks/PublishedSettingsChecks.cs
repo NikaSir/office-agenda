@@ -59,6 +59,13 @@ internal static partial class Program
             UseShellExecute = false,
             RedirectStandardOutput = true
         };
+        var token = Guid.NewGuid().ToString("N");
+        using var ready = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, @"Local\OfficeTools.Lifecycle.v2." + token + ".Ready");
+        using var stop = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, @"Local\OfficeTools.Lifecycle.v2." + token + ".Stop");
+        using var owner = Process.GetCurrentProcess();
+        launch.EnvironmentVariables["OFFICE_TOOLS_LIFECYCLE_TOKEN"] = token;
+        launch.EnvironmentVariables["OFFICE_TOOLS_LAUNCHER_PID"] = owner.Id.ToString(CultureInfo.InvariantCulture);
+        launch.EnvironmentVariables["OFFICE_TOOLS_LAUNCHER_START"] = owner.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
         launch.ArgumentList.Add("--preview-settings");
         launch.ArgumentList.Add(tab);
         launch.ArgumentList.Add(mode);
@@ -196,7 +203,7 @@ internal static partial class Program
     private static void CheckPublishedSettingsControls(nint window, string tab, bool dark, WindowRect outer,
         Drawing.Bitmap bitmap, double scale, Drawing.Color background)
     {
-        if (tab is "panel" or "calendar")
+        if (tab is "panel" or "calendar" or "conference" or "conference-launch" or "alerts")
         {
             // UI Automation can expose labels from inactive WinForms pages. Use the actual pixels.
             int inkPixels = 0;
@@ -206,7 +213,7 @@ internal static partial class Program
                 if (!IsNearColor(bitmap.GetPixel(x, y), background))
                     inkPixels++;
             }
-            Check(tab == "panel" ? inkPixels > 20 * scale : inkPixels < 20 * scale,
+            Check(inkPixels > 20 * scale,
                 $"The published {tab} tab has the expected version pixels ({inkPixels})");
         }
         if (tab != "calendar" || !dark)
@@ -278,9 +285,9 @@ internal static partial class Program
         {
             "panel" => 0,
             "calendar" => 1,
+            "alerts" => 4,
             "conference" => 2,
             "conference-launch" => 3,
-            "alerts" => 4,
             _ => throw new ArgumentOutOfRangeException(nameof(tab))
         };
         // The highlight spans one fixed-width tab. Use its rendered width because the

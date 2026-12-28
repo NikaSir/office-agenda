@@ -9,6 +9,12 @@ internal static class Program
     {
         if (args is [OutlookWorker.Argument])
             return OutlookWorker.Run();
+        using var lease = LauncherLease.Read();
+        if (lease is null)
+        {
+            Console.Error.WriteLine("Запустите Office Agenda через Office Launcher.");
+            return LauncherLease.RequiredExitCode;
+        }
         if (args is ["--preview-settings", "panel" or "calendar" or "conference" or "conference-launch" or "alerts", ..])
         {
             AgendaColorMode? colorMode = args switch
@@ -19,15 +25,16 @@ internal static class Program
                 _ => null
             };
             bool compact = args is [_, "calendar", _, "compact"];
-            return colorMode is { } mode && (compact || args.Length <= 3) ? PreviewSettings(args[1], mode, compact) : 2;
+            return colorMode is { } mode && (compact || args.Length <= 3) ? PreviewSettings(args[1], mode, compact, lease) : 2;
         }
 
-        var app = new App();
+        if (args.Length != 0) return 2;
+        var app = new App { Lease = lease };
         app.InitializeComponent();
         return app.Run();
     }
 
-    private static int PreviewSettings(string tab, AgendaColorMode colorMode, bool compact)
+    private static int PreviewSettings(string tab, AgendaColorMode colorMode, bool compact, LauncherLease lease)
     {
         Forms.Application.SetUnhandledExceptionMode(Forms.UnhandledExceptionMode.ThrowException);
         Forms.Application.EnableVisualStyles();
@@ -57,6 +64,10 @@ internal static class Program
             else
                 ReportPreviewReady();
         };
+        using var ownerTimer = new Forms.Timer { Interval = 150 };
+        ownerTimer.Tick += (_, _) => { if (lease.StopRequested) dialog.Close(); };
+        ownerTimer.Start();
+        lease.SignalReady();
         dialog.ShowDialog();
         return 0;
 

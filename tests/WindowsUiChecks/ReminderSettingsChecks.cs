@@ -13,8 +13,16 @@ internal static partial class Program
         var last = Field<Forms.Label>("Последнее напоминание");
         var wave = Field<Forms.TextBox>("Файл WAV");
         var browse = controls.OfType<Forms.Button>().Single(button =>
-            button.Text.StartsWith("Обзор", StringComparison.Ordinal));
-        var listen = controls.OfType<Forms.Button>().Single(button => button.Text == "Прослушать");
+            button.AccessibleName == "Выбрать WAV-файл");
+        var listen = controls.OfType<Forms.Button>().Single(button => button.AccessibleName == "Воспроизвести");
+        var stop = controls.OfType<Forms.Button>().Single(button => button.AccessibleName == "Остановить");
+        Check(listen.Text == "▶" && stop.Text == "■" && !stop.Enabled, "Independent preview controls");
+        var events = Field<Forms.ComboBox>("Событие");
+        Check(((Forms.TabControl)page.Parent!).TabPages.Cast<Forms.TabPage>().Last() == page, "Alerts must be last");
+        events.SelectedIndex = 1;
+        Select(sound, "Начало встречи • Office Tools");
+        events.SelectedIndex = 0;
+        Check(Read<object>("FinalSound").ToString() == "MeetingNow" && Read<object>("Sound").ToString() == "Silent", "Independent final preset");
 
         Check(monitor.Visible && corner.Visible && sound.Visible && monitor.Text == "Основной монитор" &&
             corner.Text == "Нижний правый угол" && corner.Items.Count == 4 && sound.Text == "Без звука",
@@ -26,12 +34,12 @@ internal static partial class Program
         Check(!wave.Enabled && wave.ReadOnly && !browse.Enabled && !listen.Enabled && Read<object>("Sound").ToString() == "Silent",
             "Silent alerts disable audio preview and WAV controls");
 
-        Select(sound, "Системный звук Windows");
-        Check(listen.Enabled && !wave.Enabled && !browse.Enabled && Read<object>("Sound").ToString() == "Windows",
-            "System sound enables audio preview while keeping the WAV controls disabled");
+        Select(sound, "Напоминание Windows");
+        Check(!wave.Enabled && !browse.Enabled && Read<object>("Sound").ToString() == "Windows",
+            "System sound keeps the WAV controls disabled");
 
-        Select(sound, "Свой WAV");
-        Check(wave.Enabled && browse.Enabled && Read<object>("Sound").ToString() == "WaveFile",
+        Select(sound, "Свой WAV-файл");
+        Check(!listen.Enabled && wave.Enabled && browse.Enabled && Read<object>("Sound").ToString() == "WaveFile",
             "Custom WAV enables the file controls");
         settings.AcceptButton!.PerformClick();
         Check(SettingsStayOpenWithError("Выберите файл WAV для звука оповещения."),
@@ -41,6 +49,11 @@ internal static partial class Program
         Select(corner, "Верхний левый угол");
         const string wavePath = @"C:\AgendaChecks\meeting-reminder.wav";
         wave.Text = wavePath;
+        Check(!listen.Enabled && !stop.Enabled, "Missing WAV cannot be previewed");
+        events.SelectedIndex = 1;
+        Check(sound.Text == "Начало встречи • Office Tools" && !wave.Visible, "Final preset must retain its own draft");
+        events.SelectedIndex = 0;
+        Check(wave.Visible && wave.Text == wavePath && sound.Text == "Свой WAV-файл", "Preliminary WAV draft must survive switching");
         first.Value = 45;
         second.Value = 12;
         Check(Read<string>("MonitorDeviceName") == testMonitor && Read<object>("Corner").ToString() == "TopLeft" &&

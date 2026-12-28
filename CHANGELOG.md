@@ -1,3 +1,7 @@
+## 0.1.2-beta001
+
+- OFFICE_TOOLS_UI v1.2: ordered settings, shared footer, tray menu and separate preliminary/final notification sounds with local preview.
+
 ## 0.1.1 — стабильная версия (25.12.2026)
 
 - Принятый в комплекте Office Tools beta040 функционал beta015: независимые настройки, владелец ВКС, исправленное переключение оформления, совместимость с управлением Outlook из Launcher. Без новых функциональных изменений.

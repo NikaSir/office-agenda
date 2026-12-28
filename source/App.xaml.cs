@@ -11,13 +11,12 @@ public partial class App : Application
     private EventWaitHandle? _revealRequested;
     private RegisteredWaitHandle? _revealWait;
     private bool _ownsInstance;
-    private EventWaitHandle? _launcherReady, _launcherStop;
+    internal LauncherLease Lease { get; set; } = null!;
     private DispatcherTimer? _launcherTimer;
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        string? lifecycleToken = System.Environment.GetEnvironmentVariable("OFFICE_TOOLS_LIFECYCLE_TOKEN");
-        System.Environment.SetEnvironmentVariable("OFFICE_TOOLS_LIFECYCLE_TOKEN", null);
+        if (Lease.StopRequested) { Shutdown(LauncherLease.RequiredExitCode); return; }
         using var user = WindowsIdentity.GetCurrent();
         // Preserve the instance ID during upgrade so the previous version and Office Agenda cannot run side by side.
         string scope = $@"Local\NikaS.OutlookAgenda.{user.User!.Value}";
@@ -47,39 +46,25 @@ public partial class App : Application
         _revealWait = ThreadPool.RegisterWaitForSingleObject(_revealRequested,
             (_, _) => Dispatcher.BeginInvoke(window.RevealFromSecondLaunch),
             null, Timeout.Infinite, executeOnlyOnce: false);
-        EnableLauncherLifecycle(lifecycleToken, window);
+        EnableLauncherLifecycle(window);
     }
 
-    private void EnableLauncherLifecycle(string? token, MainWindow window)
+    private void EnableLauncherLifecycle(MainWindow window)
     {
-        if (!System.Guid.TryParseExact(token, "N", out var parsed)) return;
-        string prefix = @"Local\OfficeTools.Lifecycle.v1." + parsed.ToString("N");
-        try
+        _launcherTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(150) };
+        _launcherTimer.Tick += (_, _) =>
         {
-            _launcherReady = EventWaitHandle.OpenExisting(prefix + ".Ready");
-            _launcherStop = EventWaitHandle.OpenExisting(prefix + ".Stop");
-            _launcherTimer = new DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(150) };
-            _launcherTimer.Tick += (_, _) =>
-            {
-                if (_launcherStop?.WaitOne(0) != true) return;
-                _launcherTimer.Stop();
-                window.Close(); // existing save/dispose path, even if hidden
-            };
-            _launcherTimer.Start();
-            _launcherReady.Set();
-        }
-        catch (System.Exception ex) when (ex is WaitHandleCannotBeOpenedException or System.UnauthorizedAccessException or System.IO.IOException)
-        {
-            _launcherTimer?.Stop(); _launcherReady?.Dispose(); _launcherStop?.Dispose();
-            _launcherReady = _launcherStop = null;
-        }
+            if (!Lease.StopRequested) return;
+            _launcherTimer.Stop();
+            window.Close();
+        };
+        _launcherTimer.Start();
+        Lease.SignalReady();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _launcherTimer?.Stop();
-        _launcherReady?.Dispose();
-        _launcherStop?.Dispose();
         _revealWait?.Unregister(null);
         if (_ownsInstance)
             _instance!.ReleaseMutex();

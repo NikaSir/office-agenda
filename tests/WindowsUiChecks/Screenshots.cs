@@ -126,7 +126,7 @@ internal static partial class Program
             preferences, monitors)!;
         Check(settings.Text == "Настройки календаря", "Unified settings title");
         var tabs = DescendantControls(settings).OfType<Forms.TabControl>().Single();
-        var panelTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Панель");
+        var panelTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Общие");
         tabs.SelectedTab = panelTab;
         settings.Show();
         settings.PerformLayout();
@@ -139,7 +139,7 @@ internal static partial class Program
         var versionBounds = version.Parent!.RectangleToScreen(version.Bounds);
         var saveBounds = save.Parent!.RectangleToScreen(save.Bounds);
         Check(version.Visible && version.Text == SettingsVersionText() && version.PreferredSize.Width <= version.Width &&
-            versionBounds.Bottom <= saveBounds.Top && versionBounds.Left < saveBounds.Left,
+            version.Parent == save.Parent && version.Top > 0 && versionBounds.Bottom <= saveBounds.Top && versionBounds.Left < saveBounds.Left,
             $"The Panel tab shows the full assembly version above its footer at {settings.DeviceDpi} DPI");
 
         using var tabFont = new Drawing.Font(tabs.Font, Drawing.FontStyle.Bold);
@@ -162,17 +162,17 @@ internal static partial class Program
         settings.PerformLayout();
         var calendarTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Календарь");
         tabs.SelectedTab = calendarTab;
-        Check(!version.Visible, "The Calendar tab keeps the settings version hidden");
+        Check(version.Visible, "The Calendar tab keeps the settings version visible");
         CheckSettingsTimeRangeAlignment(calendarTab);
         CheckSettingsScaleAndResize(settings, calendarTab);
         CheckTimeDraftSurvivesThemeChange(settings, tabs, panelTab, calendarTab);
         tabs.SelectedTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Ссылки ВКС");
-        Check(!version.Visible, "The Conference tab keeps the settings version hidden");
+        Check(version.Visible, "The Conference tab keeps the settings version visible");
         CheckConferenceSettings(tabs.SelectedTab);
         CheckSavedConferenceSettings(preferencesType, monitors);
         var alertsTab = tabs.TabPages.Cast<Forms.TabPage>().Single(tab => tab.Text == "Оповещения");
         tabs.SelectedTab = alertsTab;
-        Check(!version.Visible, "The Alerts tab keeps the settings version hidden");
+        Check(version.Visible, "The Alerts tab keeps the settings version visible");
         CheckReminderSettings(settings, alertsTab, testMonitor);
         tabs.SelectedTab = panelTab;
         Check(version.Visible, "Returning to the Panel tab restores the version label");
