@@ -1,4 +1,4 @@
-﻿Office Agenda 0.1.2-beta006 — компонент Office Tools
+﻿Office Agenda 0.1.2 — компонент Office Tools
 Запуск и завершение только через Office Launcher. Автономный режим прекращён. Требуется отдельная Desktop Runtime 10 x64 (10.0.15+).
 
 
